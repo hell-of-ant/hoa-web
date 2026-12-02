@@ -280,8 +280,8 @@ function renderDetail(){
 }
 /* ---------- deep link & share ---------- */
 const eventUrl=id=>`${location.origin}${location.pathname}?e=${encodeURIComponent(id)}`;
-// 공유용 주소: /s/<ID> 는 서버에서 이벤트 포스터·제목을 미리보기(메타태그)로 붙여줘요. 로컬 파일로 열었을 땐 일반 주소를 써요.
-const shareUrl=id=>location.protocol.startsWith("http")?`${location.origin}/s/${encodeURIComponent(id)}`:eventUrl(id);
+// 공유용 주소: /event/s/<ID> 는 서버에서 이벤트 포스터·제목을 미리보기(메타태그)로 붙여줘요. 로컬 파일로 열었을 땐 일반 주소를 써요.
+const shareUrl=id=>location.protocol.startsWith("http")?`${location.origin}/event/s/${encodeURIComponent(id)}`:eventUrl(id);
 function setUrl(id){try{history.replaceState(null,"",id?eventUrl(id):location.pathname)}catch(_){}}
 function openDetail(id){S.open=id;S.confirm=false;$("detailScrim").hidden=false;renderDetail();if(S.events.has(id))setUrl(id)}
 function closeDetail(){S.open=null;S.confirm=false;$("detailScrim").hidden=true;setUrl(null)}

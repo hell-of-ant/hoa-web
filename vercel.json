@@ -1,5 +1,11 @@
 {
+  "redirects": [
+    { "source": "/s/:id", "destination": "/event/s/:id", "permanent": true },
+    { "source": "/event", "destination": "/event/", "permanent": true },
+    { "source": "/", "has": [{ "type": "query", "key": "e", "value": "(?<e>.+)" }], "destination": "/event/?e=:e", "permanent": true },
+    { "source": "/", "destination": "/event/", "permanent": false }
+  ],
   "rewrites": [
-    { "source": "/s/:id", "destination": "/api/share?id=:id" }
+    { "source": "/event/s/:id", "destination": "/api/share?id=:id" }
   ]
 }
