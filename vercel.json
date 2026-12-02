@@ -1,11 +1,13 @@
 {
   "redirects": [
-    { "source": "/s/:id", "destination": "/event/s/:id", "permanent": true },
-    { "source": "/event", "destination": "/event/", "permanent": true },
-    { "source": "/", "has": [{ "type": "query", "key": "e", "value": "(?<e>.+)" }], "destination": "/event/?e=:e", "permanent": true },
-    { "source": "/", "destination": "/event/", "permanent": false }
+    { "source": "/s/:id", "destination": "/events/s/:id", "permanent": true },
+    { "source": "/event", "destination": "/events/", "permanent": true },
+    { "source": "/event/:path*", "destination": "/events/:path*", "permanent": true },
+    { "source": "/events", "destination": "/events/", "permanent": true },
+    { "source": "/", "has": [{ "type": "query", "key": "e", "value": "(?<e>.+)" }], "destination": "/events/?e=:e", "permanent": true },
+    { "source": "/", "destination": "/events/", "permanent": false }
   ],
   "rewrites": [
-    { "source": "/event/s/:id", "destination": "/api/share?id=:id" }
+    { "source": "/events/s/:id", "destination": "/api/share?id=:id" }
   ]
 }

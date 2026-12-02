@@ -1,6 +1,6 @@
 // HELL OF ANT · 이벤트별 공유 미리보기 (Vercel Function)
-// /event/s/<이벤트ID> 로 들어오면 그 이벤트의 제목·포스터를 메타태그(og)에 담아 보여주고,
-// 사람은 곧바로 사이트의 이벤트 상세 화면(/event/?e=<ID>)으로 이동해요.
+// /events/s/<이벤트ID> 로 들어오면 그 이벤트의 제목·포스터를 메타태그(og)에 담아 보여주고,
+// 사람은 곧바로 사이트의 이벤트 상세 화면(/events/?e=<ID>)으로 이동해요.
 // 필요한 환경변수 (Vercel > Settings > Environment Variables)
 //   SUPABASE_URL       : config.js 의 supabaseUrl 과 같은 값
 //   SUPABASE_ANON_KEY  : config.js 의 supabaseAnonKey 와 같은 값
@@ -37,8 +37,8 @@ module.exports = async function handler(req, res) {
   const origin = `https://${host}`;
   const id = String((req.query && req.query.id) || "");
   const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-  const target = valid ? `/event/?e=${id}` : "/event/";
-  const fallback = { title: SITE, desc: "개미지옥과 함께 가고 싶은 공연, 파티, 페스티벌을 모아두는 곳", image: `${origin}/event/og-image.png`, url: `${origin}/event/`, target };
+  const target = valid ? `/events/?e=${id}` : "/events/";
+  const fallback = { title: SITE, desc: "개미지옥과 함께 가고 싶은 공연, 파티, 페스티벌을 모아두는 곳", image: `${origin}/events/og-image.png`, url: `${origin}/events/`, target };
 
   const SB = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
   const KEY = process.env.SUPABASE_ANON_KEY || "";
@@ -57,8 +57,8 @@ module.exports = async function handler(req, res) {
         data = {
           title: e.title,
           desc: `${when}${e.venue ? " · " + e.venue : ""} | HELL OF ANT`,
-          image: e.flyer_path ? `${SB}/storage/v1/object/public/flyers/${e.flyer_path.split("/").map(encodeURIComponent).join("/")}` : (/^[\w./-]+$/.test(poster) ? `${origin}/event/${poster}` : ""),
-          url: `${origin}/event/s/${id}`,
+          image: e.flyer_path ? `${SB}/storage/v1/object/public/flyers/${e.flyer_path.split("/").map(encodeURIComponent).join("/")}` : (/^[\w./-]+$/.test(poster) ? `${origin}/events/${poster}` : ""),
+          url: `${origin}/events/s/${id}`,
           target,
         };
       }
