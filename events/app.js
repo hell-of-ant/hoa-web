@@ -24,7 +24,6 @@ const endOf=e=>e.end&&e.end>=e.start?e.end:e.start;
 const hue=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;return h};
 const dday=s=>{const n=Math.round((parse(s)-parse(today()))/864e5);return n<=0?"TODAY":"D-"+n};
 const reduced=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
-const uuid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
 
 /* ---------- state ---------- */
 const VIEW_KEY="hoa_view";
@@ -33,10 +32,25 @@ const S={events:new Map(),pending:[],q:"",date:"upcoming",pick:"",genres:new Set
   editing:null,editingPending:false,rejecting:null,loaded:false,user:null,isAdmin:false,adminName:"",flyer:{path:null,file:null,url:null}};
 
 const CFG=window.HOA_CONFIG||{};
+// 로그인(카카오·이메일)만 Supabase Auth 로. 데이터는 모두 백엔드(CFG.apiBase)로 — 화면은 DB 를 직접 부르지 않는다
 const sb=(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase)?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey):null;
-const flyerUrl=path=>path&&sb?sb.storage.from("flyers").getPublicUrl(path).data.publicUrl:"";
+const API=(CFG.apiBase||"").replace(/\/+$/,"");
+/* 백엔드 호출. auth=true 면 로그인 토큰을 붙인다(없으면 붙이지 않음). 실패하면 {message:오류 이름, status} 를 던진다 */
+async function api(method,path,{body,auth=true,raw,type}={}){
+  if(!API)throw {message:"no_api",status:0};
+  const h={};
+  if(auth&&sb){try{const {data}=await sb.auth.getSession();const t=data?.session?.access_token;if(t)h.Authorization="Bearer "+t}catch(_){}}
+  let b;
+  if(raw!==undefined){b=raw;h["Content-Type"]=type}
+  else if(body!==undefined){b=JSON.stringify(body);h["Content-Type"]="application/json"}
+  let res;
+  try{res=await fetch(API+path,{method,headers:h,body:b})}catch(_){throw {message:"network",status:0}}
+  const txt=await res.text();let j=null;try{j=txt?JSON.parse(txt):null}catch(_){}
+  if(!res.ok)throw {message:(j&&j.error)||("http_"+res.status),status:res.status};
+  return j;
+}
 const fromRow=r=>({id:r.id,status:r.status,title:r.title,start:r.start_date,end:r.end_date||"",time:r.start_time||"",venue:r.venue||"",
-  genres:r.genres||[],url:r.url||"",kakao:r.kakao_url||"",memo:r.memo||"",flyerPath:r.flyer_path||"",flyer:flyerUrl(r.flyer_path),credit:r.credit||"",
+  genres:r.genres||[],url:r.url||"",kakao:r.kakao_url||"",memo:r.memo||"",flyerPath:r.flyer_path||"",flyer:r.flyer_url||"",credit:r.credit||"",
   postedBy:r.posted_by_name||"",contact:(r.event_contacts&&(Array.isArray(r.event_contacts)?r.event_contacts[0]:r.event_contacts))||null});
 
 /* ---------- filtering ---------- */
@@ -370,23 +384,20 @@ function closeSheet(id){$(id).hidden=true}
 
 /* ---------- data ---------- */
 async function loadEvents(){
-  if(!sb)return;
-  const {data,error}=await sb.from("events").select("*").eq("status","approved").order("start_date",{ascending:true}).limit(1000);
-  if(error){setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
+  if(!API)return;
+  let data;
+  try{data=await api("GET","/events",{auth:false})}
+  catch(_){setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
   S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
 }
 async function loadPending(){
-  if(!sb||!S.isAdmin){S.pending=[];renderAdmin();return}
-  const {data,error}=await sb.from("events").select("*, event_contacts(instagram,note)").eq("status","pending").order("created_at",{ascending:true}).limit(300);
-  if(error){toast("승인 대기 목록을 불러오지 못했어요");return}
+  if(!API||!S.isAdmin){S.pending=[];renderAdmin();return}
+  let data;
+  try{data=await api("GET","/admin/events/pending")}catch(_){toast("승인 대기 목록을 불러오지 못했어요");return}
   S.pending=data.map(fromRow);renderAdmin();if(!$("reviewScrim").hidden)renderReview();
 }
 async function refreshAuth(session){
   S.user=session?.user||null;S.isAdmin=false;S.adminName="";
-  if(S.user){
-    const {data}=await sb.rpc("is_admin");S.isAdmin=!!data;
-    if(S.isAdmin){const r=await sb.from("admins").select("display_name").eq("user_id",S.user.id).maybeSingle();S.adminName=r.data?.display_name||"운영진"}
-  }
   await loadMe();
   if(S.isKakao&&!S.member)openJoin();else runAfterLogin();
   S.adminMembers=null;
@@ -404,13 +415,12 @@ async function prepareImage(file){
     return blob?{blob,ext:"jpg",type:"image/jpeg"}:{blob:file,ext:"jpg",type:file.type};
   }catch(_){return {blob:file,ext:(file.type.split("/")[1]||"jpg").replace("jpeg","jpg"),type:file.type}}
 }
-async function uploadFlyer(file,folder){
+/* 올릴 폴더(제보 submissions/ · 운영진 events/)와 파일 이름은 백엔드가 정한다 */
+async function uploadFlyer(file){
   const img=await prepareImage(file);
   if(img.blob.size>5*1024*1024)throw {code:"too_large"};
-  const path=`${folder}/${uuid()}.${img.ext}`;
-  const {error}=await sb.storage.from("flyers").upload(path,img.blob,{contentType:img.type,upsert:false});
-  if(error)throw error;
-  return path;
+  try{const r=await api("POST","/flyers",{raw:img.blob,type:img.type});return r.path}
+  catch(err){if(err.message==="too_large")throw {code:"too_large"};throw err}
 }
 
 /* ---------- interactions ---------- */
@@ -544,15 +554,14 @@ $("form").addEventListener("submit",async ev=>{
   try{
     let flyerPath=S.flyer.path||null;
     if(S.flyer.file){
-      try{flyerPath=await uploadFlyer(S.flyer.file,admin?"events":"submissions")}
+      try{flyerPath=await uploadFlyer(S.flyer.file)}
       catch(err){toast(err&&err.code==="too_large"?"이미지가 너무 커요. 5MB 이하로 줄여 주세요":"플라이어를 올리지 못했어요. 이미지 없이 진행할게요");flyerPath=S.flyer.path||null}
     }
     const genres=GENRES.filter(g=>fGenres.has(g));
     if(!admin){
-      const {error}=await sb.rpc("submit_event",{p_title:title,p_start:start,p_end:end&&end>start?end:null,p_time:$("f-time").value||"",
-        p_venue:$("f-venue").value.trim(),p_genres:genres,p_url:$("f-url").value.trim()||null,p_memo:$("f-memo").value.trim(),
-        p_flyer:flyerPath,p_instagram:insta,p_note:$("f-note").value.trim(),p_credit:$("f-credit").checked,p_kakao:kakao||null});
-      if(error)throw error;
+      await api("POST","/events/submit",{auth:false,body:{title,start_date:start,end_date:end&&end>start?end:null,start_time:$("f-time").value||"",
+        venue:$("f-venue").value.trim(),genres,url:$("f-url").value.trim()||null,memo:$("f-memo").value.trim(),
+        flyer_path:flyerPath,instagram:insta,note:$("f-note").value.trim(),credit:$("f-credit").checked,kakao_url:kakao||null}});
       closeForm();openSheet("doneScrim");return;
     }
     const url=$("f-url").value.trim();
@@ -560,11 +569,10 @@ $("form").addEventListener("submit",async ev=>{
       genres,url:/^https?:\/\//i.test(url)?url:null,kakao_url:kakao||null,memo:$("f-memo").value.trim()||null,flyer_path:flyerPath};
     let id=S.editing;
     if(id){
-      if(S.editingPending)Object.assign(row,{status:"approved",posted_by_name:S.adminName,reviewed_at:new Date().toISOString(),reviewed_by:S.user.id});
-      const {error}=await sb.from("events").update(row).eq("id",id);if(error)throw error;
+      // 승인 대기 제보를 고쳐 게시하면 approve:true — 게시자·승인 시각은 백엔드가 적는다
+      await api("PUT","/admin/events/"+encodeURIComponent(id),{body:{...row,approve:!!S.editingPending}});
     }else{
-      Object.assign(row,{status:"approved",posted_by_name:S.adminName,reviewed_at:new Date().toISOString(),reviewed_by:S.user.id});
-      const {data,error}=await sb.from("events").insert(row).select("id").single();if(error)throw error;id=data.id;
+      const r=await api("POST","/admin/events",{body:row});id=r.id;
     }
     const wasPending=S.editingPending,wasEdit=!!S.editing;closeForm();
     toast(wasPending?"승인해서 게시했어요":wasEdit?"일정을 저장했어요":"일정을 게시했어요");
@@ -576,21 +584,20 @@ $("form").addEventListener("submit",async ev=>{
       :/invalid_instagram/.test(m)?"인스타그램 아이디를 확인해 주세요"
       :/invalid_kakao/.test(m)?"카카오톡 오픈채팅 링크를 확인해 주세요"
       :/past_date/.test(m)?"이미 지난 날짜는 제보할 수 없어요"
-      :/row-level security|permission/i.test(m)?"운영진만 할 수 있는 작업이에요"
+      :/admin_only|forbidden/.test(m)?"운영진만 할 수 있는 작업이에요"
       :"보내지 못했어요. 잠시 후 다시 시도해 주세요");
   }finally{btn.disabled=false;btn.textContent=label}
 });
 
 async function approve(id){
-  const {error}=await sb.from("events").update({status:"approved",posted_by_name:S.adminName,reviewed_at:new Date().toISOString(),reviewed_by:S.user.id}).eq("id",id);
-  if(error){toast("승인하지 못했어요. 다시 시도해 주세요");renderReview();return}
+  try{await api("POST","/admin/events/"+encodeURIComponent(id)+"/approve")}
+  catch(_){toast("승인하지 못했어요. 다시 시도해 주세요");renderReview();return}
   toast("승인해서 게시했어요");await Promise.all([loadEvents(),loadPending()]);loadCounts();renderReview();
 }
 async function removeEvent(id,isReject){
-  const e=S.events.get(id)||S.pending.find(p=>p.id===id);
-  const {error}=await sb.from("events").delete().eq("id",id);
-  if(error){toast("삭제하지 못했어요. 다시 시도해 주세요");return}
-  if(e&&e.flyerPath)await sb.storage.from("flyers").remove([e.flyerPath]).catch(()=>{});
+  // 포스터 그림도 백엔드가 같이 지운다
+  try{await api("DELETE","/admin/events/"+encodeURIComponent(id))}
+  catch(_){toast("삭제하지 못했어요. 다시 시도해 주세요");return}
   S.rejecting=null;if(!isReject)closeDetail();
   toast(isReject?"제보를 반려했어요":"일정을 삭제했어요");
   await Promise.all([loadEvents(),loadPending()]);if(isReject)renderReview();
@@ -622,16 +629,16 @@ function attLine(e){
   return `<div class="attline${mine(e.id)?" mine":""}">♥ ${mine(e.id)?(n>1?`나 포함 ${n}명`:"나도 가요"):`${n}명이 ${past?"갔어요":"가요"}`}</div>`;
 }
 async function loadCounts(){
-  if(!sb)return;
-  const {data,error}=await sb.rpc("attend_counts");
-  if(error)return;
+  if(!API)return;
+  let data;
+  try{data=await api("GET","/events/counts",{auth:false})}catch(_){return}
   S.counts=new Map(data.map(r=>[r.event_id,r.n]));render();
 }
 async function loadAttendance(){
   S.att=new Map();S.myAtt=new Set();
-  if(!sb||!canSeeCrew()){render();return}
-  const {data,error}=await sb.from("attendance").select("event_id,user_id,created_at,members(nickname,avatar_url,instagram,genres)").limit(5000);
-  if(error){render();return}
+  if(!API||!canSeeCrew()){render();return}
+  let data;
+  try{data=await api("GET","/attendance")}catch(_){render();return}
   for(const r of data){
     if(!r.members)continue;
     const a={user_id:r.user_id,created_at:r.created_at,m:r.members};
@@ -641,12 +648,13 @@ async function loadAttendance(){
   }
   render();
 }
+/* 내 정보 — 운영진인지·운영진 이름·회원 정보를 백엔드 /me 한 번으로 */
 async function loadMe(){
   S.member=null;S.isKakao=false;
   if(!S.user)return;
   S.isKakao=S.user.app_metadata?.provider==="kakao"||(S.user.identities||[]).some(i=>i.provider==="kakao");
-  const {data}=await sb.from("members").select("*").eq("user_id",S.user.id).maybeSingle();
-  S.member=data||null;
+  try{const me=await api("GET","/me");S.isAdmin=!!me.is_admin;S.adminName=S.isAdmin?(me.admin_name||"운영진"):"";S.member=me.member||null}
+  catch(_){}
 }
 
 /* account chrome */
@@ -741,9 +749,10 @@ async function toggleAttend(id){
     render();
   };
   apply(on);
-  const q=on?sb.from("attendance").insert({event_id:id,user_id:S.user.id}):sb.from("attendance").delete().eq("event_id",id).eq("user_id",S.user.id);
-  const {error}=await q;attBusy=false;
-  if(error&&!(on&&error.code==="23505")){apply(!on);toast("저장하지 못했어요. 다시 눌러 주세요");return}
+  let failed=false;
+  try{await api(on?"PUT":"DELETE","/events/"+encodeURIComponent(id)+"/attend")}catch(_){failed=true}
+  attBusy=false;
+  if(failed){apply(!on);toast("저장하지 못했어요. 다시 눌러 주세요");return}
   if(on){const e=S.events.get(id);toast(e&&endOf(e)<today()?"다녀온 행사로 기록했어요":"갈래요! 내 일정에 추가했어요")}
 }
 
@@ -815,7 +824,8 @@ async function submitJoin(ev){
   if(!joinEdit){const ok=$("j-age").checked&&$("j-rule").checked;$("j-consent-err").hidden=ok;if(!ok)bad=true}
   if(bad){const f=$("joinForm").querySelector(".bad input,.consent .err:not([hidden])");f?.scrollIntoView({block:"center",behavior:reduced()?"auto":"smooth"});return}
   const b=$("joinSend");b.disabled=true;const label=b.textContent;b.textContent="저장 중…";
-  const {error}=await sb.rpc("join_member",{p_nickname:nick,p_instagram:insta||null,p_genres:[...jGenres]});
+  let error=null;
+  try{await api("POST","/members/join",{body:{nickname:nick,instagram:insta||null,genres:[...jGenres]}})}catch(err){error=err}
   b.disabled=false;b.textContent=label;
   if(error){
     const m=error.message||"";
@@ -854,8 +864,8 @@ function renderMe(){
 /* admin: members tab */
 async function loadMembersAdmin(){
   if(!S.isAdmin)return;
-  const {data,error}=await sb.from("members").select("user_id,nickname,kakao_name,instagram,avatar_url,status,created_at").order("created_at",{ascending:false}).limit(1000);
-  if(error){toast("멤버 목록을 불러오지 못했어요");return}
+  let data;
+  try{data=await api("GET","/admin/members")}catch(_){toast("멤버 목록을 불러오지 못했어요");return}
   S.adminMembers=data;if(!$("reviewScrim").hidden)renderReview();
 }
 function renderMembersAdmin(){
@@ -872,9 +882,10 @@ function renderMembersAdmin(){
   </div>`;
 }
 async function setBlocked(uid,blocked){
-  const {error}=await sb.from("members").update(blocked?{status:"blocked",blocked_at:new Date().toISOString(),blocked_by:S.user.id}:{status:"member",blocked_at:null,blocked_by:null}).eq("user_id",uid);
+  let failed=false;
+  try{await api("POST","/admin/members/"+encodeURIComponent(uid)+(blocked?"/block":"/unblock"))}catch(_){failed=true}
   S.blocking=null;
-  if(error){toast("처리하지 못했어요. 다시 시도해 주세요");renderReview();return}
+  if(failed){toast("처리하지 못했어요. 다시 시도해 주세요");renderReview();return}
   toast(blocked?"차단했어요. 갈래요 목록에서도 빠져요":"차단을 해제했어요");
   await loadMembersAdmin();loadCounts();loadAttendance();
 }
@@ -899,7 +910,7 @@ $("meBody").addEventListener("click",async e=>{
   else if(t.id==="meLogout"){await sb.auth.signOut();closeSheet("meScrim");toast("로그아웃했어요")}
   else if(t.id==="meLeave"){S.leaving=true;renderMe()}
   else if(t.id==="leaveNo"){S.leaving=false;renderMe()}
-  else if(t.id==="leaveYes"){t.disabled=true;const {error}=await sb.rpc("delete_me");if(error){t.disabled=false;toast("탈퇴하지 못했어요. 운영진에게 문의해 주세요");return}
+  else if(t.id==="leaveYes"){t.disabled=true;let failed=false;try{await api("DELETE","/me")}catch(_){failed=true}if(failed){t.disabled=false;toast("탈퇴하지 못했어요. 운영진에게 문의해 주세요");return}
     await sb.auth.signOut();closeSheet("meScrim");toast("탈퇴했어요. 그동안 고마웠어요")}
 });
 ["joinScrim","meScrim","peopleScrim","gateScrim"].forEach(id=>$(id).addEventListener("click",e=>{if(e.target===$(id)||e.target.closest("[data-close]"))closeSheet(id)}));
@@ -916,15 +927,16 @@ $("peopleBody").addEventListener("click",e=>{if(e.target.closest("[data-open]"))
 
 /* ---------- boot ---------- */
 render();
-if(!sb){
+if(!API){
   S.loaded=true;
-  setStatus(window.supabase?"config.js 에 Supabase 주소와 키를 넣으면 서비스가 시작돼요.":"서비스에 연결하지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
+  setStatus("config.js 에 백엔드 주소(apiBase)를 넣으면 서비스가 시작돼요.");
   render();
 }else{
   const timer=setTimeout(()=>{if(!S.loaded)setStatus("일정을 불러오는 데 시간이 걸리고 있어요…")},8000);
   loadEvents().finally(()=>clearTimeout(timer));
   loadCounts();
+  // 로그인은 Supabase Auth. 못 불러와도 일정 보기는 된다
   // supabase-js: don't await other calls inside this callback; defer instead
-  sb.auth.onAuthStateChange((_evt,session)=>{setTimeout(()=>refreshAuth(session),0)});
+  if(sb)sb.auth.onAuthStateChange((_evt,session)=>{setTimeout(()=>refreshAuth(session),0)});
 }
 })();

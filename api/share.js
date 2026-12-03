@@ -1,10 +1,10 @@
 // HELL OF ANT · 이벤트별 공유 미리보기 (Vercel Function)
 // /events/s/<이벤트ID> 로 들어오면 그 이벤트의 제목·포스터를 메타태그(og)에 담아 보여주고,
 // 사람은 곧바로 사이트의 이벤트 상세 화면(/events/?e=<ID>)으로 이동해요.
-// 필요한 환경변수 (Vercel > Settings > Environment Variables)
-//   SUPABASE_URL       : config.js 의 supabaseUrl 과 같은 값
-//   SUPABASE_ANON_KEY  : config.js 의 supabaseAnonKey 와 같은 값
-//   DEFAULT_POSTER     : (선택) 플라이어 없는 일정에 쓸 이미지 파일 이름. 기본값 default-poster.jpg
+// 행사 정보는 개미지옥 백엔드(GET <API_BASE>/events/<ID>)에서 받는다 — DB 는 직접 부르지 않는다
+// 환경변수 (Vercel > Settings > Environment Variables, 모두 선택)
+//   API_BASE           : 백엔드 주소. 기본값 https://api-gw.hell-of-ant.com/api/v1 (config.js 의 apiBase 와 같은 값)
+//   DEFAULT_POSTER     : 플라이어 없는 일정에 쓸 이미지 파일 이름. 기본값 default-poster.png
 
 const WD = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const SITE = "HELL OF ANT · 개미지옥 행사 캘린더";
@@ -40,24 +40,20 @@ module.exports = async function handler(req, res) {
   const target = valid ? `/events/?e=${id}` : "/events/";
   const fallback = { title: SITE, desc: "개미지옥과 함께 가고 싶은 공연, 파티, 페스티벌을 모아두는 곳", image: `${origin}/events/og-image.png`, url: `${origin}/events/`, target };
 
-  const SB = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-  const KEY = process.env.SUPABASE_ANON_KEY || "";
-  const poster = process.env.DEFAULT_POSTER || "default-poster.jpg";
+  const API = (process.env.API_BASE || "https://api-gw.hell-of-ant.com/api/v1").replace(/\/+$/, "");
+  const poster = process.env.DEFAULT_POSTER || "default-poster.png";
   let data = fallback;
 
-  if (valid && SB && KEY) {
+  if (valid) {
     try {
-      const r = await fetch(`${SB}/rest/v1/events?id=eq.${id}&status=eq.approved&select=title,start_date,end_date,start_time,venue,flyer_path&limit=1`, {
-        headers: { apikey: KEY, Accept: "application/json" },
-      });
-      const rows = r.ok ? await r.json() : [];
-      const e = rows[0];
-      if (e) {
+      const r = await fetch(`${API}/events/${id}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(3000) });
+      const e = r.ok ? await r.json() : null;
+      if (e && e.title) {
         const when = `${md(e.start_date)}${e.end_date && e.end_date > e.start_date ? ` – ${md(e.end_date)}` : ""}${e.start_time ? " " + e.start_time : ""}`;
         data = {
           title: e.title,
           desc: `${when}${e.venue ? " · " + e.venue : ""} | HELL OF ANT`,
-          image: e.flyer_path ? `${SB}/storage/v1/object/public/flyers/${e.flyer_path.split("/").map(encodeURIComponent).join("/")}` : (/^[\w./-]+$/.test(poster) ? `${origin}/events/${poster}` : ""),
+          image: e.flyer_url || (/^[\w./-]+$/.test(poster) ? `${origin}/events/${poster}` : ""),
           url: `${origin}/events/s/${id}`,
           target,
         };
