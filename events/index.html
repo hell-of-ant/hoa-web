@@ -697,6 +697,136 @@ body:has(.scrim:not([hidden])) .fab-shop{display:none}
 @media (prefers-reduced-motion:reduce){#addBtn.fab,#addBtn.fab .lbl{transition:none}}
 </style>
 
+<style>
+/* 상단 점선 → 가는 실선 (나머지는 이전 디자인 그대로) */
+.dots-rule{height:0;background:none;animation:none;opacity:1;border-top:1px solid rgba(255,255,255,.22)}
+</style>
+<style>
+/* 박스·둥근 알약 줄이기 (색·폰트·구성은 메인 그대로) */
+/* 필터: 테두리 박스 → 위아래 가는 선 */
+.console{background:transparent;border:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;padding:16px 0}
+.search{border-radius:2px}
+/* 칩·버튼: 알약 → 2px 모서리 */
+.tag,#genreTags .tag,#f-genres .tag{border-radius:2px}
+.seg{border-radius:2px}.seg button{border-radius:1px}
+.pill{border-radius:2px}
+#addBtn.fab{border-radius:2px}
+#shopBtn.fab-shop{border-radius:2px}
+/* 카드: 원래 박스 형식 유지 (모서리만 6px) */
+.card{border-radius:6px}
+.card .flyer img{transition:transform .35s ease}
+.card:hover .flyer img{transform:scale(1.03)}
+.card .cbody{padding:12px 12px 14px}
+/* 카드 속 장르: 알약 → 텍스트 */
+.gtags{gap:0;flex-wrap:wrap}
+.gtags span,.gtags span.hl{height:auto;padding:0;background:none;border:0;border-radius:0;color:var(--muted)}
+.gtags span+span::before{content:"/";margin:0 5px;color:var(--line-2)}
+.gtags span.hl{color:var(--violet-2)}
+.attline.mine{border-radius:2px}
+/* 달력·시트·푸터 */
+.cal,.daypanel,.calnav,.calbtn,.ev{border-radius:2px}
+.sheet{border-radius:6px}
+.ft-insta{border-radius:2px}
+@media (prefers-reduced-motion:reduce){.card .flyer img{transition:none}.card:hover .flyer img{transform:none}}
+
+/* ===== 레이아웃 정리: 4px 단위 간격, 묶음은 좁게·구획은 넓게 ===== */
+/* 세로 리듬: 배너 → 32 → 제목 → 20 → 필터 → 20 → 개수 → 12 → 카드 */
+main .wrap{gap:0;padding-block:20px 72px}
+#crewBox:not(:empty){margin-bottom:16px}
+#nextBox{margin-bottom:32px}
+main .wrap>.head{margin-top:0;padding-bottom:20px;border-bottom:0}
+.head h1{line-height:1}
+.head .sub{margin-top:8px}
+.console{padding:16px 0 20px;gap:16px}
+.group{gap:8px}
+.status{margin-top:20px}
+.listview{gap:0;padding-top:20px}
+.listview .count{margin-bottom:12px}
+.grid{gap:16px}
+.listview .more{margin-top:24px;justify-self:center}
+.calview{padding-top:20px}
+
+/* TODAY 배너: 2줄 박스 → 한 줄 띠 (높이 112 → 약 56px) */
+.next{padding:12px 20px;gap:0 16px;border-radius:6px;align-items:center}
+.next .dd{font-size:14px;letter-spacing:.08em;padding-right:16px;align-self:stretch}
+.next .rot{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px;row-gap:2px;min-width:0}
+.next .k{order:0;font-size:10.5px;white-space:nowrap}
+.next .t{order:1;font-size:15px;line-height:1.3;min-width:0}
+.next .m,.next .rot .m{order:2;font-size:13px;margin-top:0;white-space:nowrap}
+.next .go{font-size:10.5px}
+.nextwrap.multi .next{padding-right:104px}
+.nextwrap.multi .next .go{margin-bottom:0}
+.npager{top:50%;right:20px;transform:translateY(-50%)}
+
+@media (max-width:760px){
+  main .wrap{padding-block:16px 56px}
+  #nextBox{margin-bottom:24px}
+  main .wrap>.head{padding-bottom:16px}
+  .console{padding:12px 0 16px;gap:12px}
+  .listview,.calview{padding-top:16px}
+  .listview .count{margin-bottom:10px}
+  .grid{gap:12px}
+  .next{padding:10px 14px;gap:0 12px}
+  .next .dd{padding-right:12px;font-size:12px}
+  .nextwrap.multi .next{padding-right:72px}
+  .npager{right:10px}
+}
+@media (max-width:560px){
+  .next{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 14px}
+  .next .dd{border-right:0;padding-right:0;align-self:start}
+  .next .rot{column-gap:8px}
+  .next .t{flex-basis:100%;order:0}
+  .next .k{order:1}
+  .nextwrap.multi .next{padding-right:14px}
+  .npager{top:10px;right:8px;transform:none}
+}
+
+/* ===== 메인 컬러 #A596FF ===== */
+:root{--violet:#a596ff;--violet-2:#c4bbff;--violet-ink:#0b0b0c;--lilac:rgba(206,198,255,.82);
+  --tint:color-mix(in srgb,var(--violet) 14%,transparent);--tint-2:color-mix(in srgb,var(--violet) 32%,transparent)}
+.next{border-color:var(--tint-2);background:linear-gradient(100deg,color-mix(in srgb,var(--violet) 18%,var(--card)) 0%,var(--card) 62%)}
+.next:hover{border-color:color-mix(in srgb,var(--violet) 60%,transparent)}
+.next .dd{border-right-color:var(--tint-2)}
+.ndot::before{background:var(--tint-2)}
+.day.sel{background:var(--tint)}
+.ev.hl{background:color-mix(in srgb,var(--violet) 20%,transparent)}
+
+/* ===== 플로팅 버튼: 52px로 통일, ADD EVENT는 마우스를 올리면 펼쳐짐 ===== */
+#addBtn.fab,#addBtn.fab.mini{width:auto;min-width:52px;height:52px;padding:0 16px;border-radius:2px;box-shadow:0 8px 20px rgba(0,0,0,.45)}
+#addBtn.fab .lbl,#addBtn.fab.mini .lbl{max-width:0;margin-left:0;opacity:0}
+#addBtn.fab{transition:padding .22s cubic-bezier(.2,.8,.2,1),background .15s}
+#addBtn.fab .lbl{transition:max-width .26s cubic-bezier(.2,.8,.2,1),opacity .18s,margin .22s}
+@media (hover:hover){
+  #addBtn.fab:hover,#addBtn.fab:focus-visible{padding:0 20px 0 16px;background:var(--violet-2)}
+  #addBtn.fab:hover .lbl,#addBtn.fab:focus-visible .lbl{max-width:120px;margin-left:8px;opacity:1}
+}
+/* 터치 기기: 마우스오버가 없으니 맨 위에선 펼친 상태, 스크롤하면 접힘 (기존 동작) */
+@media (hover:none){
+  #addBtn.fab:not(.mini){padding:0 20px 0 16px}
+  #addBtn.fab:not(.mini) .lbl{max-width:120px;margin-left:8px;opacity:1}
+}
+#addBtn.fab:active{transform:translateY(1px)}
+#shopBtn.fab-shop{width:52px;height:52px;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(18px + 52px + 10px + env(safe-area-inset-bottom,0px));border-radius:2px;color:var(--violet-2);border-color:var(--tint-2);box-shadow:0 8px 20px rgba(0,0,0,.45)}
+#shopBtn.fab-shop:hover{border-color:var(--violet)}
+#shopBtn.fab-shop:active{transform:translateY(1px)}
+
+/* ===== 상단바: 내리면 숨김, 올리면 다시 보임 ===== */
+.bar{transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.bar.is-hidden{transform:translateY(calc(-100% - env(safe-area-inset-top,0px)))}
+
+/* ===== 마무리 디테일 ===== */
+::selection{background:color-mix(in srgb,var(--violet) 40%,transparent);color:#fff}
+input,textarea{caret-color:var(--violet)}
+html{scrollbar-color:var(--line-2) var(--bg)}
+:focus-visible{outline-color:var(--violet)}
+.card .date,.next .k,.count,.calcount,.ft-stats span,.nnum{font-variant-numeric:tabular-nums}
+.card:focus-visible{outline-offset:3px}
+.tag:active,.pill:active,.seg button:active{transform:translateY(1px)}
+@media (prefers-reduced-motion:reduce){
+  .bar,#addBtn.fab,#addBtn.fab .lbl{transition:none}
+  #addBtn.fab:active,#shopBtn.fab-shop:active,.tag:active,.pill:active,.seg button:active{transform:none}
+}
+</style>
 </head>
 <body>
 <header class="bar">
@@ -928,7 +1058,24 @@ body:has(.scrim:not([hidden])) .fab-shop{display:none}
 <script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};</script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="config.js?v=25"></script>
+<script src="app.js?v=25"></script>
+<script>
+/* 상단바: 아래로 스크롤하면 숨기고, 위로 올리면 다시 보여줌 */
+(function hideBar(){
+  const bar=document.querySelector(".bar");if(!bar)return;
+  let lastY=scrollY,ticking=false;
+  const upd=()=>{
+    ticking=false;
+    const y=Math.max(0,scrollY),d=y-lastY;
+    const locked=document.body.matches(":has(.scrim:not([hidden]))")||bar.contains(document.activeElement);
+    if(y<80||locked||d<-6)bar.classList.remove("is-hidden");
+    else if(d>6)bar.classList.add("is-hidden");
+    if(Math.abs(d)>6)lastY=y;
+  };
+  addEventListener("scroll",()=>{if(!ticking){ticking=true;requestAnimationFrame(upd)}},{passive:true});
+  bar.addEventListener("focusin",()=>bar.classList.remove("is-hidden"));
+})();
+</script>
 </body>
 </html>
