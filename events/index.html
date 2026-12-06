@@ -521,6 +521,12 @@ main .wrap>.head{margin-top:16px}
 .kakao-login:hover{background:#ffeb33;border-color:#ffeb33}
 .kakao-login .short{display:none}
 .kakao-login.lg{height:48px;width:100%;font-size:14.5px;border-radius:10px}
+.gate-logins{display:grid;gap:8px}
+.google-login{background:#fff;border-color:#dadce0;color:#1f1f1f;font-weight:700}
+.google-login:hover{background:#f2f2f2}
+.apple-login{background:#000;border-color:#000;color:#fff;font-weight:700}
+.apple-login:hover{background:#1a1a1a}
+.google-login.lg,.apple-login.lg{height:48px;width:100%;font-size:14.5px;border-radius:10px}
 .mebtn{width:36px;height:36px;padding:0;border-radius:50%;border:1px solid var(--line-2);background:var(--card-2);display:grid;place-items:center;overflow:hidden;flex:none}
 .mebtn .av{width:100%;height:100%;border:0;margin:0}
 .mebtn.guest{border-style:dashed;color:var(--muted);background:transparent}
@@ -1189,7 +1195,8 @@ html{scrollbar-color:var(--line-2) var(--bg)}
     <h2 id="gateTitle">크루 멤버만 갈래요를 누를 수 있어요</h2>
     <p id="gateText"></p>
     <div class="ghosts" id="gateGhosts" aria-hidden="true"></div>
-    <button class="pill kakao-login lg" type="button" id="gateKakao"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg>카카오로 3초 만에 시작</button>
+    <button type="button" id="gateKakao" hidden></button>
+    <div class="gate-logins" id="gateLogins"></div>
     <button class="pill kr lg" type="button" data-close="1">나중에 할게요</button>
   </div>
 </div>
@@ -1214,8 +1221,8 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 <script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};</script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
-<script src="config.js?v=26"></script>
-<script src="app.js?v=27"></script>
+<script src="config.js?v=28"></script>
+<script src="app.js?v=28"></script>
 <script>
 /* 상단바: 아래로 스크롤하면 숨기고, 위로 올리면 다시 보여줌 */
 (function hideBar(){

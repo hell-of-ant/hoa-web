@@ -28,7 +28,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
 /* ---------- state ---------- */
 const VIEW_KEY="hoa_view";
 const readView=()=>{try{return localStorage.getItem(VIEW_KEY)==="cal"?"cal":"list"}catch(_){return "list"}};
-const S={events:new Map(),pending:[],q:"",date:"upcoming",pick:"",genres:new Set(),shown:PAGE,open:null,confirm:false,view:readView(),calMonth:"",sel:"",member:null,isKakao:false,counts:new Map(),att:new Map(),myAtt:new Set(),meTab:"up",peopleQ:"",adminMembers:null,memberQ:"",blocking:null,reviewTab:"events",leaving:false,
+const S={events:new Map(),pending:[],q:"",date:"upcoming",pick:"",genres:new Set(),shown:PAGE,open:null,confirm:false,view:readView(),calMonth:"",sel:"",member:null,isSocial:false,provider:"",counts:new Map(),att:new Map(),myAtt:new Set(),meTab:"up",peopleQ:"",adminMembers:null,memberQ:"",blocking:null,reviewTab:"events",leaving:false,
   editing:null,editingPending:false,edits:[],myEdits:new Set(),resumeEdit:null,reqFor:null,rejecting:null,loaded:false,user:null,isAdmin:false,adminName:"",flyer:{path:null,file:null,url:null}};
 
 const CFG=window.HOA_CONFIG||{};
@@ -402,7 +402,7 @@ async function loadPending(){
 async function refreshAuth(session){
   S.user=session?.user||null;S.isAdmin=false;S.adminName="";
   await loadMe();
-  if(S.isKakao&&!S.member)openJoin();else runAfterLogin();
+  if(S.isSocial&&!S.member)openJoin();else runAfterLogin();
   S.adminMembers=null;
   render();await Promise.all([loadPending(),loadAttendance(),loadMyEdits()]);
 }
@@ -602,9 +602,9 @@ let rGenres=new Set();
 function renderReqGenres(){$("r-genres").innerHTML=GENRES.map(g=>`<button type="button" class="tag${hl(g)}" data-rg="${esc(g)}" aria-pressed="${rGenres.has(g)}">${esc(g)}</button>`).join("")}
 function openEditReq(id){
   const e=S.events.get(id);if(!e||!API)return;
-  if(!S.user){kakaoLogin("edit:"+id);return}
+  if(!S.user){startLogin("edit:"+id);return}
   if(S.isAdmin){closeDetail();openForm(id);return}
-  if(!isMember()){toast(S.member?.status==="blocked"?"이용이 제한된 계정이에요":"크루원 가입 후 요청할 수 있어요");if(S.isKakao&&!S.member)openJoin();return}
+  if(!isMember()){toast(S.member?.status==="blocked"?"이용이 제한된 계정이에요":"크루원 가입 후 요청할 수 있어요");if(S.isSocial&&!S.member)openJoin();return}
   S.reqFor=id;
   $("r-event").textContent=`${md(e.start)} ${wd(e.start)} · ${e.title}`;
   $("r-title").value=e.title;$("r-start").value=e.start;$("r-end").value=e.end||"";$("r-time").value=e.time||"";$("r-venue").value=e.venue||"";
@@ -732,9 +732,10 @@ async function loadAttendance(){
 }
 /* 내 정보 — 운영진인지·운영진 이름·회원 정보를 백엔드 /me 한 번으로 */
 async function loadMe(){
-  S.member=null;S.isKakao=false;
+  S.member=null;S.isSocial=false;S.provider="";
   if(!S.user)return;
-  S.isKakao=S.user.app_metadata?.provider==="kakao"||(S.user.identities||[]).some(i=>i.provider==="kakao");
+  const ids=[S.user.app_metadata?.provider,...(S.user.identities||[]).map(i=>i.provider)];
+  S.provider=ids.find(p=>PROVIDERS[p])||"";S.isSocial=!!S.provider;
   try{const me=await api("GET","/me");S.isAdmin=!!me.is_admin;S.adminName=S.isAdmin?(me.admin_name||"운영진"):"";S.member=me.member||null}
   catch(_){}
 }
@@ -744,15 +745,24 @@ function renderAccount(){
   const kb=$("kakaoBtn"),mb=$("meBtn");
   kb.hidden=true;
   const guest=!!sb&&!S.user;
-  mb.hidden=!(S.isKakao||guest);
+  mb.hidden=!(S.isSocial||guest);
   mb.classList.toggle("guest",guest);
   mb.setAttribute("aria-label",guest?"로그인":"내 정보");
   if(guest)mb.innerHTML='<svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.8 14c.6-2.8 2.8-4.3 5.2-4.3s4.6 1.5 5.2 4.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-  else if(S.isKakao)mb.innerHTML=avatar(S.member||{nickname:kakaoName()});
+  else if(S.isSocial)mb.innerHTML=avatar(S.member||{nickname:kakaoName()});
 }
 const kakaoName=()=>S.user?.user_metadata?.name||S.user?.user_metadata?.full_name||S.user?.user_metadata?.nickname||"";
 const kakaoAvatar=()=>{const u=S.user?.user_metadata?.avatar_url||S.user?.user_metadata?.picture||"";return u.replace(/^http:\/\//i,"https://")};
 const AFTER_KEY="hoa_after_login";
+/* 소셜 로그인 종류 — config.js 의 authProviders 순서대로 버튼이 생김(기본 카카오만) */
+const PROVIDERS={kakao:{label:"카카오",cls:"kakao-login",cta:"카카오로 3초 만에 시작"},google:{label:"구글",cls:"google-login",cta:"구글로 계속하기"},apple:{label:"Apple",cls:"apple-login",cta:"Apple로 계속하기"}};
+const AUTH=(Array.isArray(CFG.authProviders)&&CFG.authProviders.length?CFG.authProviders:["kakao"]).filter(p=>PROVIDERS[p]);
+const LOGIN_WITH=AUTH.length===1?`${PROVIDERS[AUTH[0]].label}로`:"소셜 계정으로";
+const KAKAO_ICON='<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg>';
+function renderGateLogins(){
+  const box=$("gateLogins");if(!box)return;
+  box.innerHTML=AUTH.map(p=>`<button class="pill ${PROVIDERS[p].cls} lg" type="button" data-provider="${p}">${p==="kakao"?KAKAO_ICON:""}${esc(PROVIDERS[p].cta)}</button>`).join("");
+}
 function requestAdd(){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
   if(S.isAdmin){openForm(null);return}
@@ -768,12 +778,15 @@ function runAfterLogin(){
   try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}
   openForm(null);
 }
-async function kakaoLogin(after){
+async function socialLogin(provider,after){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
+  if(!PROVIDERS[provider])provider=AUTH[0];
   try{after?sessionStorage.setItem(AFTER_KEY,after):sessionStorage.removeItem(AFTER_KEY)}catch(_){}
-  const {error}=await sb.auth.signInWithOAuth({provider:"kakao",options:{redirectTo:location.origin+location.pathname+location.search}});
-  if(error)toast("카카오 로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요");
+  const {error}=await sb.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname+location.search}});
+  if(error)toast(`${PROVIDERS[provider].label} 로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요`);
 }
+/* 로그인 시작: 로그인 종류가 하나면 바로, 여럿이면 고르는 창 */
+function startLogin(after){AUTH.length===1?socialLogin(AUTH[0],after):openGate(null,after==="add"?"add":"login")}
 
 /* crew week */
 function weekRange(){
@@ -821,7 +834,7 @@ const t0=()=>today();
 let attBusy=false;
 async function toggleAttend(id){
   if(!S.user){openGate(id,"guest");return}
-  if(S.isAdmin&&!S.isKakao){toast("운영진 계정으로는 갈래요를 누를 수 없어요. 카카오로 로그인해 주세요");return}
+  if(S.isAdmin&&!S.isSocial){toast(`운영진 계정으로는 갈래요를 누를 수 없어요. ${LOGIN_WITH} 로그인해 주세요`);return}
   if(!S.member){openJoin();return}
   if(S.member.status!=="member"){toast("이용이 제한된 계정이에요");return}
   if(attBusy)return;attBusy=true;
@@ -845,17 +858,18 @@ function openGate(id,mode){
   S.gateMode=mode;
   if(mode==="login"){
     $("gateTitle").textContent="개미지옥 크루로 시작해요";
-    $("gateText").textContent="카카오로 시작하면 가고 싶은 행사에 갈래요를 누르고, 같이 가는 크루를 볼 수 있어요.";
+    $("gateText").textContent=`${LOGIN_WITH} 시작하면 가고 싶은 행사에 갈래요를 누르고, 같이 가는 크루를 볼 수 있어요.`;
     $("gateGhosts").innerHTML="";
   }else if(mode==="add"){
     $("gateTitle").textContent="로그인하고 행사를 제보해 주세요";
-    $("gateText").textContent="카카오로 로그인하면 가고 싶은 행사를 제보할 수 있어요. 운영진이 확인한 뒤 캘린더에 올라가요.";
+    $("gateText").textContent=`${LOGIN_WITH} 로그인하면 가고 싶은 행사를 제보할 수 있어요. 운영진이 확인한 뒤 캘린더에 올라가요.`;
     $("gateGhosts").innerHTML="";
   }else{
     $("gateTitle").textContent="크루 멤버만 갈래요를 누를 수 있어요";
-    $("gateText").textContent=n?`카카오로 시작하면 이 행사에 같이 가는 멤버 ${n}명을 볼 수 있어요.`:"카카오로 시작하면 가고 싶은 행사를 표시하고, 같이 가는 크루를 볼 수 있어요.";
+    $("gateText").textContent=n?`${LOGIN_WITH} 시작하면 이 행사에 같이 가는 멤버 ${n}명을 볼 수 있어요.`:`${LOGIN_WITH} 시작하면 가고 싶은 행사를 표시하고, 같이 가는 크루를 볼 수 있어요.`;
     $("gateGhosts").innerHTML=n?ghosts(n):"";
   }
+  renderGateLogins();
   openSheet("gateScrim");
 }
 
@@ -884,7 +898,7 @@ function openJoin(edit){
   joinEdit=!!edit;const m=S.member;
   $("joinTitle").textContent=edit?"EDIT PROFILE":"JOIN";
   $("joinLead").textContent=edit?"닉네임과 인스타그램, 좋아하는 장르를 고칠 수 있어요.":"개미지옥 멤버가 되면 같이 가는 크루를 볼 수 있어요. 가입하면 바로 멤버가 돼요.";
-  $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||"카카오 계정")}</b><small>카카오 계정으로 로그인했어요</small></span>`;
+  $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||"내 계정")}</b><small>${esc((PROVIDERS[S.provider]?.label||"소셜"))} 계정으로 로그인했어요</small></span>`;
   $("j-nick").value=m?.nickname||kakaoName().slice(0,20);
   $("j-insta").value=m?.instagram?"@"+m.instagram:"";
   jGenres=new Set(m?.genres||[]);renderJGenres();
@@ -974,8 +988,9 @@ async function setBlocked(uid,blocked){
 }
 
 /* member events */
-$("kakaoBtn").onclick=kakaoLogin;
-$("gateKakao").onclick=()=>{closeSheet("gateScrim");const after=S.gateMode==="add"?"add":null;if(S.user){if(after){try{sessionStorage.setItem(AFTER_KEY,after)}catch(_){}}openJoin()}else kakaoLogin(after)};
+$("kakaoBtn").onclick=()=>startLogin();
+$("gateKakao").onclick=()=>{closeSheet("gateScrim");const after=S.gateMode==="add"?"add":null;if(S.user){if(after){try{sessionStorage.setItem(AFTER_KEY,after)}catch(_){}}openJoin()}else if(AUTH.length===1)socialLogin(AUTH[0],after)};
+$("gateLogins").addEventListener("click",e=>{const b=e.target.closest("[data-provider]");if(!b)return;closeSheet("gateScrim");const after=S.gateMode==="add"?"add":null;if(S.user){if(after){try{sessionStorage.setItem(AFTER_KEY,after)}catch(_){}}openJoin()}else socialLogin(b.dataset.provider,after)});
 $("meBtn").onclick=()=>{if(!S.user){openGate(null,"login");return}openMe()};
 $("joinForm").addEventListener("submit",submitJoin);
 $("joinLater").onclick=()=>closeSheet("joinScrim");
@@ -983,7 +998,7 @@ $("j-genres").addEventListener("click",e=>{const b=e.target.closest("[data-jg]")
 $("j-nick").addEventListener("input",()=>{if(!$("j-nick-err").hidden&&$("j-nick").value.trim())joinErr("j-nick-err","j-nick-wrap","")});
 $("j-insta").addEventListener("input",()=>{if(!$("j-insta-err").hidden)joinErr("j-insta-err","j-insta-wrap","")});
 ["j-age","j-rule"].forEach(id=>$(id).addEventListener("change",()=>{if($("j-age").checked&&$("j-rule").checked)$("j-consent-err").hidden=true}));
-$("crewBox").addEventListener("click",e=>{if(e.target.closest("[data-kakao]")){S.user?openJoin():kakaoLogin()}});
+$("crewBox").addEventListener("click",e=>{if(e.target.closest("[data-kakao]")){S.user?openJoin():startLogin()}});
 $("peopleBody").addEventListener("input",e=>{if(e.target.id==="peopleQ"){S.peopleQ=e.target.value;const pos=e.target.selectionStart;renderPeople();const i=$("peopleQ");if(i){i.focus();i.setSelectionRange(pos,pos)}}});
 $("meBody").addEventListener("click",async e=>{
   const t=e.target.closest("button");if(!t)return;

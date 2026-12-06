@@ -15,5 +15,7 @@ window.HOA_CONFIG = {
   apiBase: "https://api-gw.hell-of-ant.com/api/v1",
   kakaoJsKey: "6fc0a795cc530ac2725b91ff78ab44e9",
   instagram: "hoa__official",
-  defaultPoster: "default-poster.png"
+  defaultPoster: "default-poster.png",
+  // 소셜 로그인 버튼 순서. Supabase 에서 켠 것만 넣으세요(예: ["kakao","google","apple"])
+  authProviders: ["kakao"]
 };
