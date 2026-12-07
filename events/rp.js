@@ -98,6 +98,8 @@ function errMsg(e) {
   return '잠시 후 다시 시도해 주세요';
 }
 const paperUrl = (id) => location.origin + location.pathname + '?p=' + encodeURIComponent(id);
+// 링크 복사용: 붙여 넣으면 미리보기에 롤링페이퍼 제목이 나오는 공유 주소(열면 곧바로 위 주소로 이동)
+const shareUrl = (id) => location.origin + '/events/rp/s/' + encodeURIComponent(id);
 
 /* ── 장면 그리기 ── */
 function sceneHTML(bgId, items) {
@@ -424,7 +426,7 @@ async function share() {
   } catch (_) { await copyLink(); }
 }
 async function copyLink() {
-  const url = paperUrl(st.paper.id);
+  const url = shareUrl(st.paper.id);
   try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요'); }
   catch (_) { window.prompt && toast('링크: ' + url); }
 }

@@ -8,6 +8,7 @@
     { "source": "/", "destination": "/events/", "permanent": false }
   ],
   "rewrites": [
+    { "source": "/events/rp/s/:id", "destination": "/api/rp-share?id=:id" },
     { "source": "/events/s/:id", "destination": "/api/share?id=:id" }
   ]
 }
