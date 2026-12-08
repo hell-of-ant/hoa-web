@@ -103,21 +103,79 @@ button{font:inherit;color:inherit}
 .toast[hidden]{display:none}
 .empty{padding:40px 0;text-align:center;color:var(--sub);font-size:13px;line-height:1.8}
 .banner{border:3px dashed var(--gold);padding:12px 14px;font-size:12px;line-height:1.7;color:var(--sub)}
-.banner.keep{border-color:#7bd389;color:#fff;background:rgba(52,168,83,.12)}
-.banner.keep b{color:#7bd389}
 .saver{position:relative;width:100%;max-width:380px;max-height:86vh;overflow:auto;padding:52px 16px 16px;background:var(--panel);border:4px solid #fff;box-shadow:0 0 0 4px var(--bg),8px 8px 0 4px var(--green)}
 .saver img{display:block;width:100%;image-rendering:auto;border:2px solid var(--line);margin-bottom:10px}
 .saver .btn{margin-bottom:16px}
+.llist{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.litem{display:flex;align-items:center;gap:12px;padding:10px;border:3px solid var(--line);background:var(--panel);color:#fff;text-decoration:none}
+.litem:hover,.litem:focus-visible{border-color:#fff}
+.lthumb{flex:none;position:relative;width:72px;height:100px;overflow:hidden;border:2px solid #fff}
+.lthumb .scene{transform:scale(.2)}
+.linfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.linfo b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.linfo small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lmeta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px;color:var(--sub)}
+.badge{padding:2px 6px;border:2px solid var(--gold);color:var(--gold);font-size:10px}
+.badge.done{border-color:var(--muted);color:var(--muted)}
+.badge.new{border-color:#ff7b7b;color:#ff7b7b}
+.larrow{flex:none;color:var(--muted);font-size:14px}
+.wrap.is-screen{padding-bottom:0}
+.screen{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:560px}
+.screen .top{flex:none}
+.bhead{flex:none;text-align:center;padding:0 4px 10px}
+.bhead .h1{font-size:17px;line-height:1.45;word-break:keep-all}
+.bhead .sub{margin-top:4px;word-break:keep-all}
+.stagebox{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
+.stagebox.small{flex:0 1 46%}
+.stage.fit{flex:none}
+.screen .pager{flex:none;margin-top:8px;gap:10px}
+.screen .pager button{width:34px;height:34px}
+.dock{flex:none;display:flex;flex-direction:column;gap:10px;padding:12px 0 calc(14px + env(safe-area-inset-bottom,0))}
+.dock .btn{min-height:50px}
+.dock .row2 .btn{font-size:13px;line-height:1.3;text-align:center}
+.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tool{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 6px;border:3px solid var(--line);background:var(--panel);color:#fff;font:inherit;font-size:12px;font-weight:700;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;transition:border-color .12s,transform .08s}
+.tool:hover,.tool:focus-visible{border-color:#fff}
+.tool:active{transform:translateY(2px)}
+.tool[disabled]{opacity:.5;cursor:default}
+.tool .dot{flex:none;width:8px;height:8px;background:var(--muted)}
+.tool small{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.tool[aria-pressed=true] small{color:#7bd389}
+.tool.mk{border-color:var(--green);color:#9be3ad}
+.dock>.tool{min-height:46px;font-size:13px}
+.tool[aria-pressed=true] .dot{background:#7bd389}
+.tools.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.editbtn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0;border:0;border-top:2px dashed var(--line);background:none;color:var(--sub);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.editbtn span{font-weight:400;color:var(--muted)}
+.editbtn:hover,.editbtn:focus-visible{color:#fff}
+body:has(.is-screen) .toast{bottom:auto;top:calc(60px + env(safe-area-inset-top,0))}
+.sheet{position:fixed;inset:0;z-index:25;display:flex;align-items:flex-end;justify-content:center;background:rgba(5,6,18,.72)}
+.sheet[hidden]{display:none}
+.sheet .panel{width:100%;max-width:420px;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0));background:var(--bg);border:4px solid #fff;border-bottom:0;animation:shUp .18s steps(3)}
+.sh-head{display:flex;align-items:center;justify-content:space-between;min-height:40px}
+.sh-head b{font-size:15px}
+.sh-head .x{width:40px;height:40px;border:3px solid #fff;background:transparent;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.sh-sub{margin:2px 0 14px;font-size:12px;color:var(--sub)}
+@keyframes shUp{from{transform:translateY(40px);opacity:.4}}
+@media (prefers-reduced-motion:reduce){.sheet .panel{animation:none}}
+.top .back{display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;background:none;color:#fff;font:inherit;font-size:18px;cursor:pointer}
+.wnext{position:sticky;bottom:0;z-index:5;margin-top:18px;padding:14px 0 calc(14px + env(safe-area-inset-bottom,0));background:linear-gradient(rgba(13,16,40,0),var(--bg) 28%)}
+.links{display:flex;justify-content:center;gap:18px}
+.links a,.links button{display:inline-flex;align-items:center;min-height:32px;padding:0;line-height:1;vertical-align:middle;border:0;background:none;color:var(--sub);font:inherit;font-size:12px;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.links a:hover,.links button:hover{color:#fff}
+@media (max-height:640px){.bhead .sub{display:none}}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
+@media (prefers-reduced-motion:reduce){.tool{transition:none}}
 </style>
 </head>
 <body>
 <div class="wrap" id="app" aria-live="polite"><div class="empty">불러오는 중이에요…</div></div>
 <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-label="쪽지"></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sh-title"></div>
 <div class="toast" id="toast" hidden role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="config.js?v=27"></script>
 <script src="pixel.js?v=1"></script>
-<script src="rp.js?v=2"></script>
+<script src="rp.js?v=3"></script>
 </body>
 </html>

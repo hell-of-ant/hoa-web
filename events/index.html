@@ -1214,7 +1214,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 .rpp-h{margin:8px 0 0;font-size:22px;line-height:1.4}
 .rpp-p{margin:8px 0 0;font-size:13px;line-height:1.7;color:#cfd9e8}
 .rpp-go{display:flex;align-items:center;justify-content:center;height:52px;margin-top:16px;background:#d9343c;color:#fff;text-decoration:none;font-size:16px;font-weight:700;border:3px solid #fff;box-shadow:0 5px 0 #7a1418}
-.rpp-go:active{transform:translateY(4px);box-shadow:0 1px 0 #7a1418}
+.rpp-go:active{transform:translateY(4px);box-shadow:0 1px 0 #7a1418}.rpp-h em{font-style:normal;color:#ff7b7b}.rpp-sub{display:flex;align-items:center;justify-content:center;height:46px;margin-top:10px;border:3px solid #3a4278;color:#fff;text-decoration:none;font-size:14px;font-weight:700;transition:border-color .12s}.rpp-sub:hover,.rpp-sub:focus-visible{border-color:#fff}
 .rpp-foot{display:flex;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:2px dashed #3a4278}
 .rpp-foot button{border:0;background:none;color:#a9b4c8;font:13px Galmuri,monospace;cursor:pointer;padding:6px 0}
 .rpp-foot button:last-child{color:#fff}
@@ -1236,8 +1236,9 @@ body:has(.scrim:not([hidden])) .rpp-fab,body:has(.mv:not([hidden])) .rpp-fab,bod
     <div class="rpp-body">
       <div class="rpp-k">★ MERRY CHRISTMAS ★</div>
       <h2 class="rpp-h" id="rpPopTitle">크리스마스<br>롤링페이퍼</h2>
-      <p class="rpp-p">내 롤링페이퍼를 만들고 링크를 보내면 친구들이 장식을 골라 쪽지를 달아 줘요. 쪽지는 12월 25일에 열려요.</p>
+      <p class="rpp-p" id="rpPopDesc">내 롤링페이퍼를 만들고 링크를 보내면 친구들이 장식을 골라 쪽지를 달아 줘요. 쪽지는 12월 25일에 열려요.</p>
       <a class="rpp-go" id="rpPopGo" href="rp.html">롤링페이퍼 만들기</a>
+      <a class="rpp-sub" id="rpPopSub" href="rp.html?view=list">모든 롤링페이퍼 보기</a>
       <div class="rpp-foot"><button type="button" data-rpp="today">오늘 그만 보기</button><button type="button" data-rpp="close">닫기</button></div>
     </div>
   </div>
@@ -1256,6 +1257,29 @@ body:has(.scrim:not([hidden])) .rpp-fab,body:has(.mv:not([hidden])) .rpp-fab,bod
   put('moon',null,30,24,36);put('tree',null,112,40,104);put('gift','red',66,150,34);put('gift','gold',224,154,28);put('snowman','red',262,148,34);
   var fi=document.createElement('img');fi.src=P.img('tree');fi.alt='';fab.insertBefore(fi,fab.firstChild);fab.hidden=false;
   fab.addEventListener('click',function(){open()});
+  /* 내 롤링페이퍼가 있으면 문구·버튼을 바꿔요 (없거나 로그인 전이면 기본 그대로) */
+  var OPEN_AT=Date.parse('2026-12-25T00:00:00+09:00');
+  var esc=function(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+  function loadState(){
+    // 운영: 화면은 DB 를 부르지 않고 백엔드(apiBase)만 — 로그인 토큰을 붙여 내 롤링페이퍼·닉네임·쪽지 수를 받아요
+    var C=window.HOA_CONFIG||{},API=(C.apiBase||'').replace(/\/+$/,'');if(!window.supabase||!C.supabaseUrl||!C.supabaseAnonKey||!API)return Promise.resolve(null);
+    var c=window.supabase.createClient(C.supabaseUrl,C.supabaseAnonKey);
+    return c.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(!s)return null;
+      var get=function(p){return fetch(API+p,{headers:{Authorization:'Bearer '+s.access_token}}).then(function(x){if(!x.ok)throw 0;return x.json()})};
+      return get('/rp/mine').then(function(m){if(!m||!m.paper)return null;var id=encodeURIComponent(m.paper.id);
+        return Promise.all([get('/rp/papers/'+id),get('/rp/papers/'+id+'/board')]).then(function(v){return{id:m.paper.id,nick:(v[0]&&v[0].owner_nick)||'',count:(v[1]||[]).length}})})}).catch(function(){return null});
+  }
+  function applyState(m){
+    if(!m){if(Date.now()>=OPEN_AT)document.getElementById('rpPopDesc').textContent='내 롤링페이퍼를 만들고 링크를 보내면 친구들이 장식을 골라 쪽지를 달아 줘요. 12월 31일까지 만들 수 있어요.';return}
+    var opened=Date.now()>=OPEN_AT,who=m.nick?esc(m.nick)+' 님':'내 롤링페이퍼';
+    var h=document.getElementById('rpPopTitle'),d=document.getElementById('rpPopDesc'),g=document.getElementById('rpPopGo'),sb2=document.getElementById('rpPopSub');
+    if(opened){h.innerHTML='메리 크리스마스!<br>쪽지 '+m.count+'개가 열렸어요';d.textContent=m.count?'장식을 눌러 친구들이 남긴 쪽지를 읽어 보세요. 1월 6일까지 볼 수 있어요.':'아직 받은 쪽지가 없어요. 12월 31일까지 링크를 보내 보세요.';g.textContent=m.count?'내 쪽지 읽기':'내 롤링페이퍼 보기'}
+    else if(m.count){h.innerHTML=who+'에게<br>쪽지 <em>'+m.count+'개</em>가 도착했어요';d.textContent='링크를 보내 쪽지를 더 받아 보세요. 쪽지는 12월 25일에 열려요.';g.textContent='내 롤링페이퍼 보기'}
+    else{h.innerHTML='내 롤링페이퍼가<br>첫 쪽지를 기다려요';d.textContent='아직 쪽지가 없어요. 링크를 보내 첫 쪽지를 받아 보세요!';g.textContent='내 롤링페이퍼 보기'}
+    g.href='rp.html?p='+encodeURIComponent(m.id);sb2.textContent='모든 롤링페이퍼 보기';
+  }
+  var stateP=loadState().then(function(m){applyState(m);return m});
+  var waitState=function(){return Promise.race([stateP,new Promise(function(r){setTimeout(r,1500)})])};
   var last=null;
   function open(){last=document.activeElement;pop.hidden=false;document.getElementById('rpPopGo').focus()}
   function close(today){pop.hidden=true;if(today){try{localStorage.setItem('hoa_rp_hide',kst())}catch(_){}}if(last&&last.focus)last.focus()}
@@ -1264,8 +1288,8 @@ body:has(.scrim:not([hidden])) .rpp-fab,body:has(.mv:not([hidden])) .rpp-fab,bod
   var mv=document.getElementById('moveScrim');
   function ready(){return !mv||mv.hidden}
   if(hiddenToday)return;
-  if(ready())setTimeout(open,400);
-  else new MutationObserver(function(_,ob){if(ready()){ob.disconnect();setTimeout(open,300)}}).observe(mv,{attributes:true,attributeFilter:['hidden']});
+  if(ready())waitState().then(function(){setTimeout(open,200)});
+  else new MutationObserver(function(_,ob){if(ready()){ob.disconnect();waitState().then(function(){setTimeout(open,200)})}}).observe(mv,{attributes:true,attributeFilter:['hidden']});
 })();
 </script>
 </body>

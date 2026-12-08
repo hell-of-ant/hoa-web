@@ -6,8 +6,8 @@ const CFG = window.HOA_CONFIG || {};
 const sb = (CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase) ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
 const OPEN_AT = Date.parse('2026-12-25T00:00:00+09:00');
 const CLOSE_AT = Date.parse('2027-01-01T00:00:00+09:00');
-const END_AT = Date.parse('2027-01-07T00:00:00+09:00'); // 이 시각부터 롤링페이퍼가 닫힘(서버도 막음)
-const NOTE_LIMIT = 5;
+const END_AT = Date.parse('2027-01-07T00:00:00+09:00'); // 이 시각부터 롤링페이퍼가 완전히 닫힘 (서버도 막음, 운영과 같음)
+const NOTE_LIMIT = 5; // 한 롤링페이퍼에 작성자당 쪽지 수 (운영과 같음)
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isOpen = () => Date.now() >= OPEN_AT;
@@ -40,6 +40,7 @@ const S=[
 ];const BG = {}; S.forEach((s) => { BG[s.id] = s; });
 const DECOS = P.list, COLORS = P.colors;
 const PAPERS = [{ id: 'cream', name: '크림 노트' }, { id: 'check', name: '체크' }, { id: 'snow', name: '눈꽃' }, { id: 'letter', name: '편지지' }];
+const LIST_PAGE = 30;
 const TABS = [{ id: 'orn', name: '오너먼트' }, { id: 'food', name: '간식' }, { id: 'item', name: '소품' }];
 
 /* ── 데이터 (서버 호출은 여기에만) ──
@@ -62,7 +63,7 @@ async function call(method, path, body) {
 }
 const enc = encodeURIComponent;
 // 서버는 주인 id 를 주지 않고 mine 만 준다 → 내 것이면 owner_id 에 내 id 를 넣어 베타와 같은 모양으로
-const asPaper = (d) => (d ? { id: d.id, title: d.title, bg: d.bg, owner_id: d.mine ? myId : null } : null);
+const asPaper = (d) => (d ? { id: d.id, title: d.title, bg: d.bg, owner_id: d.mine ? myId : null, owner_nick: d.owner_nick || '' } : null);
 const api = {
   async session() { const { data } = await sb.auth.getSession(); const u = data.session ? data.session.user : null; myId = u ? u.id : null; return u; },
   async member() { const me = await call('GET', '/me'); return me && me.member ? { nickname: me.member.nickname } : null; },
@@ -71,7 +72,10 @@ const api = {
     try { return asPaper(await call('GET', '/rp/papers/' + enc(id))); }
     catch (e) { if (e && (e.status === 404 || e.status === 400)) return null; throw e; } // 없는·잘못된 링크 → '찾을 수 없어요'
   },
-  async create(uid, title, bg) { const r = await call('POST', '/rp/papers', { title, bg }); return r.id; },
+  async create(uid, title, bg) { const r = await call('POST', '/rp/papers', { title, bg }); return r.id; }, // 운영은 만든 사람 닉네임을 회원 닉네임에서 붙임(따로 저장 안 함)
+  async setOwnerNick() {}, // 위와 같은 이유로 할 일 없음
+  async list(offset) { return (await call('GET', '/rp/list?offset=' + (offset || 0))) || []; },
+  async random(exclude) { const r = await call('GET', '/rp/random' + (exclude ? '?exclude=' + enc(exclude) : '')); return (r && r.id) || null; },
   async setBg(id, bg) { await call('PUT', '/rp/papers/' + enc(id) + '/bg', { bg }); },
   async board(id) { return (await call('GET', '/rp/papers/' + enc(id) + '/board')) || []; },
   async open(id) { return (await call('GET', '/rp/papers/' + enc(id) + '/open')) || []; },
@@ -82,7 +86,7 @@ const api = {
 
 /* ── 상태 ── */
 const st = { user: null, nick: '', paper: null, notes: [], opened: null, page: 0, view: 'loading',
-  draft: { tab: 'orn', deco: 'heart', color: 'red', style: 'cream', body: '', nick: '', page: null, slot: null }, bgPick: 'tree', title: '' };
+  draft: { tab: 'orn', deco: 'heart', color: 'red', style: 'cream', body: '', nick: '', page: null, slot: null }, bgPick: 'tree', title: '', list: [], listMore: false, mine: null, wstep: 1 };
 const DRAFT_KEY = 'hoa_rp_draft', AFTER_KEY = 'hoa_rp_after';
 const ss = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
@@ -98,7 +102,7 @@ function errMsg(e) {
   return '잠시 후 다시 시도해 주세요';
 }
 const paperUrl = (id) => location.origin + location.pathname + '?p=' + encodeURIComponent(id);
-// 링크 복사용: 붙여 넣으면 미리보기에 롤링페이퍼 제목이 나오는 공유 주소(열면 곧바로 위 주소로 이동)
+// 링크 복사·다른 앱 공유용: 붙여 넣으면 미리보기에 롤링페이퍼 제목이 나오는 공유 주소(열면 곧바로 위 주소로 이동)
 const shareUrl = (id) => location.origin + '/events/rp/s/' + encodeURIComponent(id);
 
 /* ── 장면 그리기 ── */
@@ -108,15 +112,22 @@ function sceneHTML(bgId, items) {
 }
 function fitStages() {
   document.querySelectorAll('.stage').forEach((st2) => {
-    const w = st2.clientWidth, k = w / 360; st2.style.height = Math.round(500 * k) + 'px';
+    const box = st2.classList.contains('fit') ? st2.parentElement : null;
+    let k;
+    if (box) {
+      st2.style.width = '0px'; st2.style.height = '0px';
+      k = Math.min((box.clientWidth - 8) / 360, (box.clientHeight - 8) / 500);
+      k = Math.max(0.3, k);
+      st2.style.width = Math.round(360 * k + 8) + 'px';
+    } else k = st2.clientWidth / 360;
+    st2.style.height = Math.round(500 * k + (box ? 8 : 0)) + 'px';
     const sc = st2.querySelector('.scene'); if (sc) sc.style.transform = `scale(${k})`;
   });
 }
 window.addEventListener('resize', fitStages);
-const ORN_MAX_TOP = 500 - 76; // 장면 높이 500 - (장식 40~48 + 간격 3 + 이름표 22 + 여유)
 function ornHTML(n, s, tap) {
   const sl = s.slots[n.slot]; if (!sl) return '';
-  const cx = sl[0], y = Math.min(sl[1], ORN_MAX_TOP); // 아래쪽 자리도 이름표가 장면 안에 다 보이게
+  const [cx, y] = sl;
   return `<button type="button" class="orn${n.mine ? ' mine' : ''}${tap ? ' tap' : ''}" ${tap ? `data-note="${esc(n.id)}"` : 'tabindex="-1" aria-disabled="true"'} style="left:${cx - 38}px;top:${y}px" aria-label="${esc(n.nick)}님의 장식">
     <img alt="" src="${P.img(n.deco, n.color)}"><b>${esc(n.nick)}</b></button>`;
 }
@@ -130,12 +141,18 @@ function pagerHTML(total) {
 
 /* ── 화면: 만들기 ── */
 function viewCreate() {
+  if (isClosed()) {
+    return `<div class="screen"><div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span class="chip" style="color:var(--muted)">마감</span></div>
+      <div class="stagebox"><div class="stage fit">${sceneHTML('tree', '')}</div></div>
+      <header class="bhead" style="margin-top:14px"><h1 class="h1">크리스마스 롤링페이퍼가 마감됐어요</h1><p class="sub">만들어진 롤링페이퍼는 1월 6일까지 구경할 수 있어요. 내년에 또 만나요!</p></header>
+      <div class="dock"><a class="btn ghost" href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a></div></div>`;
+  }
   if (!st.user) {
-    return `<div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span class="chip" style="color:var(--gold)">~ 12.31</span></div>
-      <div class="stage">${sceneHTML('tree', '')}</div>
-      <h1 class="h1" style="margin-top:20px">크리스마스 롤링페이퍼</h1>
-      <p class="sub">내 롤링페이퍼를 만들고 링크를 보내면 친구들이 장식을 골라 쪽지를 달아 줘요.<br>쪽지는 12월 25일에 열려요.</p>
-      <div class="sec"><button type="button" class="btn kakao" data-act="login-create">카카오로 시작하기</button></div>`;
+    return `<div class="screen"><div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span class="chip" style="color:var(--gold)">~ 12.31</span></div>
+      <div class="stagebox"><div class="stage fit">${sceneHTML('tree', '')}</div></div>
+      <header class="bhead" style="margin-top:14px"><h1 class="h1">크리스마스 롤링페이퍼</h1>
+      <p class="sub">내 롤링페이퍼를 만들고 링크를 보내면 친구들이 장식을 골라 쪽지를 달아 줘요. 쪽지는 12월 25일에 열려요.</p></header>
+      <div class="dock"><button type="button" class="btn kakao" data-act="login-create">카카오로 시작하기</button><div class="links"><button type="button" data-act="random">랜덤으로 놀러가기</button><a href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a></div></div></div>`;
   }
   return `<div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span style="font-size:15px;font-weight:700">롤링페이퍼 만들기</span><span style="width:40px"></span></div>
     <div class="sec"><label class="lab" for="rp-title">제목</label>
@@ -143,63 +160,72 @@ function viewCreate() {
     <div class="sec"><div class="lab">배경 고르기 <span>${esc(BG[st.bgPick].name)}</span></div>
       <div class="grid3" role="radiogroup" aria-label="배경">${S.map((s) => `<button type="button" class="pick" role="radio" aria-checked="${s.id === st.bgPick}" data-bg="${s.id}"><div class="bgthumb">${sceneHTML(s.id, '')}</div><span class="bgname">${esc(s.name)}</span></button>`).join('')}</div>
       <div class="hint">배경은 만든 뒤에도 바꿀 수 있어요</div></div>
-    <div class="sec banner">· 친구가 장식을 골라 쪽지를 달아 줘요<br>· 개봉 전에는 장식과 닉네임만 보여요<br>· 12월 25일 0시에 열리고 12월 31일 23:59에 마감돼요<br>· 받은 쪽지는 1월 6일까지 볼 수 있어요 · 이미지로 저장할 수 있어요</div>
-    <div class="sec"><button type="button" class="btn" data-act="create">만들고 링크 받기</button></div>`;
+    <p class="hint" style="text-align:center">개봉 전엔 장식과 닉네임만 보여요 · 12/25 0시 개봉 · 12/31 마감 · 1/6까지 열람</p>
+    <div class="sec stack"><button type="button" class="btn" data-act="create">만들고 링크 받기</button><div class="links"><button type="button" data-act="random">랜덤으로 놀러가기</button><a href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a></div></div>`;
 }
 
-/* ── 화면: 보드 ── */
+/* ── 화면: 보드 (한 화면: 상단 · 장면 · 하단 고정 버튼) ── */
+function mineLink() {
+  if (st.mine) return `<div class="links"><a href="${location.pathname}?p=${encodeURIComponent(st.mine.id)}">내 롤링페이퍼 보기</a></div>`;
+  return isClosed() ? '' : `<div class="links"><a href="${location.pathname}">나도 롤링페이퍼 만들기</a></div>`;
+}
 function viewBoard() {
   const p = st.paper, s = BG[p.bg] || BG.tree, owner = st.user && st.user.id === p.owner_id;
   const total = pageCount(s), cnt = st.notes.length;
   const canRead = owner && isOpen() && st.opened;
   const items = st.notes.filter((n) => n.page === st.page).map((n) => ornHTML(n, s, !!canRead)).join('');
   let head;
-  if (owner && isOpen()) head = `<h1 class="h1">메리 크리스마스!<br><em>${cnt}개</em>의 쪽지가 열렸어요</h1><p class="sub">${isClosed() ? '마감됐어요 · 읽기만 할 수 있어요' : '장식을 누르면 쪽지를 읽을 수 있어요'}</p>`;
-  else if (owner) head = `<h1 class="h1">${esc(st.nick || '나')} 님에게<br><em>${cnt}개</em>의 메시지가 전달됐어요!</h1><p class="sub">받은 메시지는 <span style="color:var(--gold)">12월 25일</span>에 확인할 수 있어요</p>`;
+  if (owner && isOpen()) head = `<h1 class="h1">메리 크리스마스! <em>${cnt}개</em>의 쪽지가 열렸어요</h1><p class="sub">장식을 누르면 쪽지를 읽을 수 있어요 · <span style="color:var(--gold)">1월 6일까지</span> 볼 수 있어요</p>`;
+  else if (owner) head = `<h1 class="h1">${esc(st.nick || '나')} 님에게 쪽지 <em>${cnt}개</em>가 도착했어요!</h1><p class="sub">${cnt === 0 ? '아직 쪽지가 없어요. 링크를 보내 첫 쪽지를 받아 보세요!' : '받은 쪽지는 <span style="color:var(--gold)">12월 25일</span>부터 1월 6일까지 볼 수 있어요'}</p>`;
   else head = `<h1 class="h1">${esc(p.title)}</h1><p class="sub">쪽지 ${cnt}개 · ${isOpen() ? '주인에게 열렸어요' : '12월 25일에 열려요'}</p>`;
   const chip = isClosed() ? '<span class="chip" style="color:var(--muted)">마감</span>' : isOpen() ? '<span class="chip" style="color:#7bd389">OPEN</span>' : `<span class="chip" style="color:var(--gold)">D-${dday()}</span>`;
-  let actions;
-  if (owner && canRead) {
-    actions = `<div class="banner keep"><b>★ 받은 쪽지는 1월 6일까지 볼 수 있어요</b><br>1월 7일 0시부터는 롤링페이퍼가 닫혀서 다시 열 수 없어요. 잊지 말고 이미지로 저장해 두세요.</div>
-      <button type="button" class="btn green" data-act="save-all" ${st.opened.length ? '' : 'disabled'}>받은 쪽지 전체 이미지로 저장</button>
-      ${isClosed() ? '' : '<button type="button" class="btn kakao" data-act="share">카카오톡으로 링크 보내기</button>'}`;
-  } else if (owner) {
-    actions = `<button type="button" class="btn kakao" data-act="share">카카오톡으로 링크 보내기</button>
-      <div class="row2"><button type="button" class="btn ghost" data-act="copy">링크 복사</button><button type="button" class="btn ghost" data-act="bg">배경 바꾸기</button></div>
-      <p class="hint" style="text-align:center;margin:0">받은 쪽지는 12월 25일부터 1월 6일까지 볼 수 있어요</p>`;
+  let dock;
+  if (owner) {
+    dock = `${canRead ? `<button type="button" class="btn green" data-act="save-all" ${st.opened.length ? '' : 'disabled'}>받은 쪽지 이미지로 저장 · 1월 6일까지</button>` : ''}${isClosed() ? '' : '<button type="button" class="btn kakao" data-act="share-open" aria-haspopup="dialog">링크 공유하기</button>'}
+      <div class="tools two"><button type="button" class="tool" data-act="random">랜덤으로 놀러가기</button><a class="tool" href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a></div>
+      ${isClosed() ? '' : `<button type="button" class="editbtn" data-act="edit"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" shape-rendering="crispEdges"><path fill="currentColor" d="M9 1h2v1h1v1h1v2h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H2v-4h1V8h1V7h1V6h1V5h1V4h1V3h1V1zM3 9v2h2v-1H4V9H3z"/></svg>배경 바꾸기</button>`}`;
   } else if (isClosed()) {
-    actions = `<div class="banner">12월 31일로 마감됐어요. 내년에 또 만나요!</div>`;
+    dock = `<div class="banner">12월 31일로 마감됐어요. 내년에 또 만나요!</div>
+      <div class="tools two"><button type="button" class="tool" data-act="random">랜덤으로 놀러가기</button><a class="tool" href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a></div>${mineLink()}`;
   } else {
-    actions = `<button type="button" class="btn" data-act="write">장식 달고 쪽지 남기기</button>
-      <a class="btn ghost" href="${location.pathname}">나도 롤링페이퍼 만들기</a>`;
+    dock = `<button type="button" class="btn" data-act="write">장식 달고 쪽지 남기기</button>
+      <div class="tools two"><button type="button" class="tool" data-act="random">랜덤으로 놀러가기</button><a class="tool" href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a></div>${mineLink()}`;
   }
-  return `<div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a>${chip}</div>${head}
-    <div class="sec stage">${sceneHTML(p.bg, items)}</div>${pagerHTML(total)}
-    <div class="sec stack">${actions}</div>
-    ${owner && !isOpen() && cnt === 0 ? '<p class="hint" style="text-align:center">아직 쪽지가 없어요. 링크를 보내 첫 쪽지를 받아 보세요!</p>' : ''}`;
+  return `<div class="screen"><div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a>${chip}</div>
+    <header class="bhead">${head}</header>
+    <div class="stagebox"><div class="stage fit">${sceneHTML(p.bg, items)}</div></div>${pagerHTML(total)}
+    <div class="dock">${dock}</div></div>`;
 }
 
 /* ── 화면: 배경 바꾸기 ── */
-function viewBg() {
-  const need = st.notes.reduce((m, n) => Math.max(m, n.slot + 1), 0);
-  return `<div class="top"><button type="button" class="btn ghost" style="width:40px;min-height:40px;padding:0;box-shadow:none" data-act="back" aria-label="뒤로">&lt;</button><span style="font-size:15px;font-weight:700">배경 바꾸기</span><span style="width:40px"></span></div>
-    <div class="grid3" role="radiogroup" aria-label="배경">${S.map((s) => `<button type="button" class="pick" role="radio" aria-checked="${s.id === st.bgPick}" data-bg="${s.id}" ${s.slots.length < need ? 'disabled style="opacity:.35;cursor:not-allowed"' : ''}><div class="bgthumb">${sceneHTML(s.id, '')}</div><span class="bgname">${esc(s.name)}</span></button>`).join('')}</div>
-    <p class="hint">쪽지 장식은 같은 번호 자리로 옮겨져요. 이미 달린 쪽지보다 자리가 적은 배경은 고를 수 없어요.</p>
-    <div class="sec"><button type="button" class="btn" data-act="save-bg">이 배경으로 바꾸기</button></div>`;
+function viewEdit() {
+  return `<div class="top"><button type="button" class="back" data-act="back" aria-label="뒤로">&lt;</button><span style="font-size:15px;font-weight:700">배경 바꾸기</span><span style="width:40px"></span></div>
+    <div class="lab">배경 <span>${esc(BG[st.bgPick].name)}</span></div>
+    <div class="grid3" role="radiogroup" aria-label="배경">${S.map((s) => `<button type="button" class="pick" role="radio" aria-checked="${s.id === st.bgPick}" data-bg="${s.id}"><div class="bgthumb">${sceneHTML(s.id, '')}</div><span class="bgname">${esc(s.name)}</span></button>`).join('')}</div>
+    <p class="hint">쪽지 장식은 같은 번호 자리로 옮겨져요.</p>
+    <div class="sec"><button type="button" class="btn" data-act="save-edit">이 배경으로 바꾸기</button></div>`;
 }
 
 /* ── 화면: 쪽지 쓰기 ── */
 function viewWrite() {
   const d = st.draft, deco = DECOS.find((x) => x.id === d.deco), col = COLORS.find((c) => c.id === d.color);
-  const s = BG[st.paper.bg] || BG.tree, total = pageCount(s) + (st.notes.length && st.notes.filter((n) => n.page === pageCount(s) - 1).length >= s.slots.length ? 1 : 0);
-  const taken = new Set(st.notes.filter((n) => n.page === st.page).map((n) => n.slot));
-  const items = st.notes.filter((n) => n.page === st.page).map((n) => ornHTML(n, s, false)).join('') +
-    s.slots.map(([cx, y], i) => taken.has(i) ? '' : `<button type="button" class="slot${d.page === st.page && d.slot === i ? ' on' : ''}" data-slot="${i}" style="left:${cx - 22}px;top:${y - 2}px" aria-label="${d.page === st.page && d.slot === i ? '고른 자리, 다시 누르면 취소' : '여기에 달기'}" aria-pressed="${d.page === st.page && d.slot === i}">${d.page === st.page && d.slot === i ? `<img alt="" src="${P.img(d.deco, d.color)}"><b>${esc(d.nick || st.nick || '익명')}</b>` : '<i aria-hidden="true"></i>'}</button>`).join('');
-  return `<div class="top"><button type="button" class="btn ghost" style="width:40px;min-height:40px;padding:0;box-shadow:none" data-act="back" aria-label="뒤로">&lt;</button><span style="font-size:14px;font-weight:700;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(st.paper.title)}</span><span style="width:40px"></span></div>
-    <div class="sec"><label class="lab" for="rp-nick">보이는 이름</label>
+  const title = `<span style="font-size:14px;font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(st.paper.title)}</span>`;
+  if (st.wstep === 2) {
+    const s = BG[st.paper.bg] || BG.tree, total = pageCount(s) + (st.notes.length && st.notes.filter((n) => n.page === pageCount(s) - 1).length >= s.slots.length ? 1 : 0);
+    const taken = new Set(st.notes.filter((n) => n.page === st.page).map((n) => n.slot));
+    const items = st.notes.filter((n) => n.page === st.page).map((n) => ornHTML(n, s, false)).join('') +
+      s.slots.map(([cx, y], i) => taken.has(i) ? '' : `<button type="button" class="slot${d.page === st.page && d.slot === i ? ' on' : ''}" data-slot="${i}" style="left:${cx - 22}px;top:${y - 2}px" aria-label="${d.page === st.page && d.slot === i ? '고른 자리, 다시 누르면 취소' : '여기에 달기'}" aria-pressed="${d.page === st.page && d.slot === i}">${d.page === st.page && d.slot === i ? `<img alt="" src="${P.img(d.deco, d.color)}"><b>${esc(d.nick || st.nick || '익명')}</b>` : '<i aria-hidden="true"></i>'}</button>`).join('');
+    return `<div class="screen"><div class="top"><button type="button" class="back" data-act="wback" aria-label="쪽지 꾸미기로 돌아가기">&lt;</button>${title}<span class="chip" style="color:var(--gold)">2/2</span></div>
+      <header class="bhead"><h1 class="h1">어디에 달까요?</h1><p class="sub">${d.slot == null ? '+ 를 눌러 자리를 고르세요. 그냥 두면 빈자리에 달려요' : '여기에 달게요 ✓' + (total > 1 ? ' · ' + (d.page + 1) + '페이지' : '')}</p></header>
+      <div class="stagebox"><div class="stage fit">${sceneHTML(st.paper.bg, items)}</div></div>${pagerHTML(Math.max(total, 1))}
+      <div class="dock"><button type="button" class="btn" data-act="send">${st.user ? '장식 달고 쪽지 남기기' : '카카오 로그인하고 남기기'}</button>
+        <p class="hint" style="text-align:center;margin:0">한 롤링페이퍼에 ${NOTE_LIMIT}개까지 남길 수 있어요</p></div></div>`;
+  }
+  return `<div class="top"><button type="button" class="back" data-act="back" aria-label="뒤로">&lt;</button>${title}<span class="chip" style="color:var(--gold)">1/2</span></div>
+    <div class="sec" style="margin-top:6px"><label class="lab" for="rp-nick">보이는 이름</label>
       <input id="rp-nick" class="field" maxlength="12" value="${esc(d.nick)}" placeholder="${esc(st.nick || '닉네임')}">
       <div class="hint">카카오 닉네임이 기본으로 들어가요. 바꿔도 되고 그대로 둬도 돼요. 개봉 전에는 장식과 이 이름만 보여요.</div></div>
-    <div class="sec"><div class="lab">미리보기</div>
+    <div class="sec"><div class="lab">쪽지 쓰기</div>
       <div class="note p-${d.style}"><img alt="${esc(col.name + ' ' + deco.name)} 장식" src="${P.img(d.deco, d.color)}">
         <label for="rp-body" style="position:absolute;width:1px;height:1px;overflow:hidden">쪽지 내용</label>
         <textarea id="rp-body" maxlength="200" placeholder="한마디 남겨 주세요">${esc(d.body)}</textarea>
@@ -211,25 +237,59 @@ function viewWrite() {
       <div class="grid6" role="radiogroup" aria-label="장식 색">${COLORS.map((c) => `<button type="button" class="pick sw" role="radio" aria-checked="${c.id === d.color}" aria-label="${esc(c.name)}" data-color="${c.id}"><i style="background:${c.hex}"></i></button>`).join('')}</div></div>
     <div class="sec"><div class="lab">쪽지지 <span>${esc(PAPERS.find((x) => x.id === d.style).name)}</span></div>
       <div class="grid4" role="radiogroup" aria-label="쪽지지">${PAPERS.map((x) => `<button type="button" class="pick paperbtn" role="radio" aria-checked="${x.id === d.style}" data-style="${x.id}"><i class="p-${x.id}"></i><span>${x.name}</span></button>`).join('')}</div></div>
-    <div class="sec"><div class="lab">달 자리 <span>${d.slot == null ? '+ 를 눌러 고르거나, 그냥 두면 빈자리에 달려요' : '여기에 달게요 ✓' + (total > 1 ? ' · ' + (d.page + 1) + '페이지' : '')}</span></div>
-      <div class="stage">${sceneHTML(st.paper.bg, items)}</div>${pagerHTML(Math.max(total, 1))}</div>
-    <div class="sec"><button type="button" class="btn" data-act="send">${st.user ? '장식 달고 쪽지 남기기' : '카카오 로그인하고 남기기'}</button>
-      <p class="hint" style="text-align:center">한 롤링페이퍼에 ${NOTE_LIMIT}개까지 남길 수 있어요</p></div>`;
-}
-
-function viewEnded() {
-  return `<div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span class="chip" style="color:var(--muted)">END</span></div>
-    <div class="stage">${sceneHTML('snow', '')}</div>
-    <h1 class="h1" style="margin-top:20px">크리스마스 롤링페이퍼가<br>끝났어요</h1>
-    <p class="sub">함께해 줘서 고마워요. 내년 겨울에 또 만나요!</p>
-    <div class="sec"><a class="btn ghost" href="/events/">행사 캘린더로 가기</a></div>`;
+    <div class="sec wnext"><button type="button" class="btn" data-act="wnext">다음 · 달 자리 고르기</button></div>`;
 }
 
 function viewDone() {
-  return `<div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span></span></div>
-    <div class="stage">${sceneHTML(st.paper.bg, st.notes.filter((n) => n.page === st.page).map((n) => ornHTML(n, BG[st.paper.bg], false)).join(''))}</div>
-    <h1 class="h1" style="margin-top:20px">쪽지를 달았어요!</h1><p class="sub">12월 25일에 주인에게 열려요</p>
-    <div class="sec stack"><button type="button" class="btn ghost" data-act="back">롤링페이퍼 보기</button><a class="btn green" href="${location.pathname}">나도 롤링페이퍼 만들기</a></div>`;
+  const p = st.paper, who = p.owner_nick ? esc(p.owner_nick) + '님' : '친구';
+  const mine = st.mine ? `<a class="tool" href="${location.pathname}?p=${encodeURIComponent(st.mine.id)}">내 롤링페이퍼 보기</a>` : `<a class="tool mk" href="${location.pathname}">나도 롤링페이퍼 만들기</a>`;
+  return `<div class="screen"><div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span></span></div>
+    <div class="stagebox"><div class="stage fit">${sceneHTML(p.bg, st.notes.filter((n) => n.page === st.page).map((n) => ornHTML(n, BG[p.bg], false)).join(''))}</div></div>
+    <header class="bhead" style="margin-top:14px"><h1 class="h1">쪽지를 달았어요!</h1><p class="sub">12월 25일에 ${who}에게 열려요</p></header>
+    <div class="dock">${isClosed() ? '' : '<button type="button" class="btn" data-act="random">다른 롤링페이퍼에도 남기기</button>'}
+      <button type="button" class="tool" data-act="back">${who === '친구' ? '롤링페이퍼로 돌아가기' : who + ' 롤링페이퍼로 돌아가기'}</button>${mine}</div></div>`;
+}
+
+/* ── 화면: 모든 롤링페이퍼 ── */
+function listItemHTML(r) {
+  const done = r.my_count >= NOTE_LIMIT;
+  const badge = done ? `<span class="badge done">다 남겼어요 ${NOTE_LIMIT}/${NOTE_LIMIT}</span>` : r.my_count > 0 ? `<span class="badge">내 쪽지 ${r.my_count}/${NOTE_LIMIT}</span>` : (r.note_count === 0 && !isClosed() ? '<span class="badge new">첫 쪽지를 남겨 주세요</span>' : '');
+  return `<li><a class="litem" href="${location.pathname}?p=${encodeURIComponent(r.id)}">
+    <span class="lthumb" aria-hidden="true">${sceneHTML(r.bg, '')}</span>
+    <span class="linfo"><b>${esc(r.title)}</b><small>${r.owner_nick ? 'by ' + esc(r.owner_nick) + ' · ' : ''}${esc((BG[r.bg] || BG.tree).name)}</small>
+      <span class="lmeta"><span>쪽지 ${r.note_count}개</span>${badge}</span></span>
+    <span class="larrow" aria-hidden="true">&gt;</span></a></li>`;
+}
+function viewList() {
+  const back = st.paper ? `<button type="button" class="back" data-act="back" aria-label="뒤로">&lt;</button>` : `<a href="${location.pathname}" aria-label="내 롤링페이퍼로">&lt;</a>`;
+  const body = st.list.length
+    ? `<ul class="llist">${st.list.map(listItemHTML).join('')}</ul>${st.listMore ? '<div class="sec"><button type="button" class="btn ghost" data-act="more">더 보기</button></div>' : ''}`
+    : `<div class="empty">아직 공개된 롤링페이퍼가 없어요.<br>먼저 만들고 링크를 보내 보세요!</div>`;
+  return `<div class="top">${back}<span style="font-size:15px;font-weight:700">모든 롤링페이퍼</span><span style="width:40px"></span></div>
+    <p class="sub" style="margin-top:0">${isClosed() ? '12월 31일로 마감됐어요. 1월 6일까지 구경할 수 있어요.' : '쪽지가 적은 롤링페이퍼부터 보여요. 한마디씩 남겨 주세요!'}</p>
+    <div class="sec">${isClosed() ? '' : '<button type="button" class="btn" data-act="random">랜덤으로 놀러가기</button>'}</div>
+    ${body}`;
+}
+async function loadList(more) {
+  const rows = await api.list(more ? st.list.length : 0);
+  st.list = more ? st.list.concat(rows) : rows;
+  st.listMore = rows.length === LIST_PAGE;
+}
+async function goRandom(btn) {
+  if (btn) btn.disabled = true;
+  const id = await api.random(st.paper && st.paper.id);
+  if (!id) { if (btn) btn.disabled = false; toast('지금은 놀러갈 롤링페이퍼가 없어요'); return; }
+  history.pushState(null, '', '?p=' + encodeURIComponent(id));
+  st.page = 0; st.opened = null; st.draft = { tab: 'orn', deco: 'heart', color: 'red', style: 'cream', body: '', nick: '', page: null, slot: null };
+  await loadPaper(id); st.view = st.view === 'missing' ? 'missing' : 'board'; render(); window.scrollTo(0, 0);
+}
+
+/* ── 화면: 끝 (1/7 0시부터) ── */
+function viewEnded() {
+  return `<div class="screen"><div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span class="chip" style="color:var(--muted)">END</span></div>
+    <div class="stagebox"><div class="stage fit">${sceneHTML('tree', '')}</div></div>
+    <header class="bhead" style="margin-top:14px"><h1 class="h1">크리스마스 롤링페이퍼가 끝났어요</h1><p class="sub">함께해 줘서 고마워요. 내년 크리스마스에 또 만나요!</p></header>
+    <div class="dock"><a class="btn ghost" href="/events/">캘린더로 돌아가기</a></div></div>`;
 }
 
 /* ── 그리기 ── */
@@ -237,8 +297,9 @@ function render() {
   const app = $('app');
   if (!sb) { app.innerHTML = '<div class="empty">아직 서비스 설정이 끝나지 않았어요</div>'; return; }
   const v = st.view;
-  app.innerHTML = v === 'create' ? viewCreate() : v === 'board' ? viewBoard() : v === 'bg' ? viewBg() : v === 'write' ? viewWrite() : v === 'done' ? viewDone()
-    : v === 'ended' ? viewEnded() : v === 'missing' ? '<div class="empty">롤링페이퍼를 찾을 수 없어요.<br><a href="' + location.pathname + '">내 롤링페이퍼 만들기</a></div>' : '<div class="empty">불러오는 중이에요…</div>';
+  app.innerHTML = v === 'create' ? viewCreate() : v === 'board' ? viewBoard() : v === 'edit' ? viewEdit() : v === 'write' ? viewWrite() : v === 'done' ? viewDone() : v === 'list' ? viewList() : v === 'ended' ? viewEnded()
+    : v === 'missing' ? `<div class="top"><a href="/events/" aria-label="캘린더로">&lt;</a><span></span></div><div class="empty">롤링페이퍼를 찾을 수 없어요.<br>링크가 바뀌었거나 지워졌을 수 있어요.</div><div class="stack"><a class="btn ghost" href="${location.pathname}?view=list">모든 롤링페이퍼 보기</a>${isClosed() ? '' : `<a class="btn" href="${location.pathname}">내 롤링페이퍼로 가기</a>`}</div>` : '<div class="empty">불러오는 중이에요…</div>';
+  app.classList.toggle('is-screen', !!app.querySelector('.screen'));
   fitStages();
 }
 
@@ -258,12 +319,15 @@ async function loadPaper(id) {
   if (!st.paper) { st.view = 'missing'; return; }
   st.bgPick = st.paper.bg;
   st.notes = await api.board(id);
+  if (st.user && st.user.id === st.paper.owner_id && !st.paper.owner_nick && st.nick && !isClosed()) {
+    api.setOwnerNick(id, st.nick.slice(0, 12)).then(() => { st.paper.owner_nick = st.nick.slice(0, 12); }).catch(() => {});
+  }
   if (st.user && st.user.id === st.paper.owner_id && isOpen()) {
     try { st.opened = await api.open(id); } catch (_) { st.opened = null; }
   }
 }
 async function loadMine() {
-  const mine = await api.myPaper(st.user.id);
+  const mine = st.mine || await api.myPaper(st.user.id);
   if (mine) { history.replaceState(null, '', '?p=' + encodeURIComponent(mine.id)); await loadPaper(mine.id); st.view = 'board'; }
   else st.view = 'create';
 }
@@ -285,18 +349,34 @@ async function onClick(e) {
       const title = ($('rp-title').value || '').trim();
       if (!title) { toast('제목을 적어 주세요'); return; }
       t.disabled = true;
-      const id = await api.create(st.user.id, title, st.bgPick);
+      const id = await api.create(st.user.id, title, st.bgPick, (st.nick || '').slice(0, 12)); st.mine = { id };
       history.replaceState(null, '', '?p=' + encodeURIComponent(id)); await loadPaper(id); st.view = 'board'; render(); toast('롤링페이퍼를 만들었어요! 링크를 보내 보세요');
-    } else if (act === 'share') await share();
-    else if (act === 'copy') await copyLink();
-    else if (act === 'bg') { st.bgPick = st.paper.bg; st.view = 'bg'; render(); }
-    else if (act === 'save-bg') { await api.setBg(st.paper.id, st.bgPick); st.paper.bg = st.bgPick; st.page = 0; st.view = 'board'; render(); toast('배경을 바꿨어요'); }
-    else if (act === 'write') { if (!d.nick) d.nick = st.nick; st.page = Math.max(0, pageCount() - 1); st.view = 'write'; render(); window.scrollTo(0, 0); }
-    else if (act === 'back') { st.view = 'board'; st.page = 0; render(); }
+    } else if (act === 'share-open') openSheet(t);
+    else if (act === 'sheet-close') closeSheet();
+    else if (act === 'share') { closeSheet(); await share(); }
+    else if (act === 'native') { closeSheet(); await nativeShare(); }
+    else if (act === 'copy') { closeSheet(); await copyLink(); }
+    else if (act === 'edit') { st.bgPick = st.paper.bg; st.view = 'edit'; render(); window.scrollTo(0, 0); }
+    else if (act === 'save-edit') {
+      if (st.bgPick === st.paper.bg) { st.view = 'board'; render(); return; }
+      t.disabled = true; await api.setBg(st.paper.id, st.bgPick); st.paper.bg = st.bgPick; st.page = 0;
+      st.view = 'board'; render(); toast('배경을 바꿨어요');
+    }
+    else if (act === 'write') { if (!d.nick) d.nick = st.nick; st.page = Math.max(0, pageCount() - 1); st.wstep = 1; st.view = 'write'; render(); window.scrollTo(0, 0); }
+    else if (act === 'back') { if (st.view === 'list' && st.paper) history.pushState(null, '', '?p=' + encodeURIComponent(st.paper.id)); st.view = 'board'; st.page = 0; render(); }
     else if (act === 'send') await send(t);
-    else if (act === 'close') $('modal').hidden = true;
+    else if (act === 'wnext') {
+      const body = d.body.trim(), nick = (d.nick || st.nick || '').trim();
+      if (!body) { toast('쪽지 내용을 적어 주세요'); $('rp-body').focus(); return; }
+      if (!nick) { toast('보이는 이름을 적어 주세요'); $('rp-nick').focus(); return; }
+      $('toast').hidden = true; st.wstep = 2; st.page = d.page != null ? d.page : Math.max(0, pageCount() - 1); render(); window.scrollTo(0, 0);
+    }
+    else if (act === 'wback') { st.wstep = 1; render(); window.scrollTo(0, 0); }
     else if (act === 'save-all') { t.disabled = true; try { await saveImages(st.opened); } finally { t.disabled = false; } }
     else if (act === 'save-one') { const n = (st.opened || []).find((x) => x.id === t.dataset.id); if (n) await saveImages([n]); }
+    else if (act === 'random') await goRandom(t);
+    else if (act === 'more') { t.disabled = true; await loadList(true); render(); }
+    else if (act === 'close') $('modal').hidden = true;
     else if (act === 'hide') { await api.hide(t.dataset.id); $('modal').hidden = true; st.notes = st.notes.filter((n) => n.id !== t.dataset.id); st.opened = (st.opened || []).filter((n) => n.id !== t.dataset.id); render(); toast('쪽지를 숨겼어요'); }
   } catch (err) { t.disabled = false; toast(errMsg(err)); }
 }
@@ -316,6 +396,19 @@ async function send(btn) {
   st.notes = await api.board(st.paper.id); st.page = r ? r.page : 0;
   st.draft = { tab: 'orn', deco: 'heart', color: 'red', style: 'cream', body: '', nick: '', page: null, slot: null };
   ss.del(DRAFT_KEY); st.view = 'done'; render(); window.scrollTo(0, 0);
+}
+let kakaoReady = null;
+function loadKakao() {
+  const key = typeof CFG.kakaoJsKey === 'string' ? CFG.kakaoJsKey.trim() : '';
+  if (!/^[0-9a-f]{20,40}$/i.test(key)) return Promise.reject(new Error('no_key'));
+  if (kakaoReady) return kakaoReady;
+  kakaoReady = new Promise((res, rej) => {
+    const init = () => { try { if (!Kakao.isInitialized()) Kakao.init(key); res(Kakao); } catch (err) { rej(err); } };
+    if (window.Kakao) { init(); return; }
+    const sc = document.createElement('script'); sc.src = 'https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js'; sc.crossOrigin = 'anonymous'; sc.async = true;
+    sc.onload = init; sc.onerror = () => { kakaoReady = null; rej(new Error('sdk_load')); }; document.head.appendChild(sc);
+  });
+  return kakaoReady;
 }
 /* ── 이미지로 저장 ── */
 const PAPER_LOOK = {
@@ -405,18 +498,22 @@ async function saveImages(notes) {
   m.hidden = false; m.querySelector('[data-act=close]').focus();
 }
 
-let kakaoReady = null;
-function loadKakao() {
-  const key = typeof CFG.kakaoJsKey === 'string' ? CFG.kakaoJsKey.trim() : '';
-  if (!/^[0-9a-f]{20,40}$/i.test(key)) return Promise.reject(new Error('no_key'));
-  if (kakaoReady) return kakaoReady;
-  kakaoReady = new Promise((res, rej) => {
-    const init = () => { try { if (!Kakao.isInitialized()) Kakao.init(key); res(Kakao); } catch (err) { rej(err); } };
-    if (window.Kakao) { init(); return; }
-    const sc = document.createElement('script'); sc.src = 'https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js'; sc.crossOrigin = 'anonymous'; sc.async = true;
-    sc.onload = init; sc.onerror = () => { kakaoReady = null; rej(new Error('sdk_load')); }; document.head.appendChild(sc);
-  });
-  return kakaoReady;
+let sheetFrom = null;
+function openSheet(trigger) {
+  const sh = $('sheet'); sheetFrom = trigger || null;
+  const native = !!navigator.share;
+  sh.innerHTML = `<div class="panel"><div class="sh-head"><b id="sh-title">링크 공유하기</b><button type="button" class="x" data-act="sheet-close" aria-label="닫기">X</button></div>
+    <p class="sh-sub">친구가 링크를 열면 장식을 골라 쪽지를 달 수 있어요</p>
+    <div class="stack"><button type="button" class="btn kakao" data-act="share">카카오톡으로 보내기</button>
+      <button type="button" class="btn ghost" data-act="copy">링크 복사</button>
+      ${native ? '<button type="button" class="btn ghost" data-act="native">다른 앱으로 공유</button>' : ''}</div></div>`;
+  sh.hidden = false; sh.querySelector('[data-act=share]').focus();
+}
+function closeSheet() { const sh = $('sheet'); if (sh.hidden) return; sh.hidden = true; if (sheetFrom && document.contains(sheetFrom)) sheetFrom.focus(); sheetFrom = null; }
+async function nativeShare() {
+  const url = shareUrl(st.paper.id);
+  try { await navigator.share({ title: st.paper.title, text: st.paper.title + '에 한마디 남겨 주세요 · 크리스마스 롤링페이퍼', url }); }
+  catch (err) { if (err && err.name === 'AbortError') return; await copyLink(); }
 }
 async function share() {
   const url = paperUrl(st.paper.id);
@@ -435,7 +532,9 @@ async function boot() {
   if (!sb) { render(); return; }
   document.addEventListener('click', onClick);
   document.addEventListener('input', onInput);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) $('modal').hidden = true; });
+  window.addEventListener('popstate', () => location.reload());
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('sheet').hidden) closeSheet(); else if (!$('modal').hidden) $('modal').hidden = true; });
+  $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
   $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('modal').hidden = true; });
   if (isEnded()) { st.view = 'ended'; render(); return; }
   try {
@@ -445,15 +544,18 @@ async function boot() {
       const md = st.user.user_metadata || {};
       st.nick = ((m && m.nickname) || md.name || md.full_name || md.nickname || '').slice(0, 12);
       st.title = (st.nick ? st.nick + '님의 롤링페이퍼' : '나의 롤링페이퍼').slice(0, 20);
+      st.mine = await api.myPaper(st.user.id).catch(() => null);
     }
-    const id = new URLSearchParams(location.search).get('p');
+    const q = new URLSearchParams(location.search), id = q.get('p');
+    if (!id && q.get('view') === 'list') { await loadList(false); st.view = 'list'; render(); return; }
+    if (!id && q.get('go') === 'random') { st.view = 'loading'; await goRandom(null); if (st.view === 'loading') { await loadList(false); st.view = 'list'; render(); } return; }
     const after = ss.get(AFTER_KEY); ss.del(AFTER_KEY);
     if (id) {
       await loadPaper(id);
       if (st.view !== 'missing') {
         st.view = 'board';
         const saved = ss.get(DRAFT_KEY);
-        if (after === 'write' && saved && st.user) { try { Object.assign(st.draft, JSON.parse(saved)); } catch (_) {} st.view = 'write'; }
+        if (after === 'write' && saved && st.user) { try { Object.assign(st.draft, JSON.parse(saved)); } catch (_) {} st.view = 'write'; st.wstep = 2; if (st.draft.page != null) st.page = st.draft.page; }
       }
     } else if (st.user) await loadMine();
     else st.view = 'create';
