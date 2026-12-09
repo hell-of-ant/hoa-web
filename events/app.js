@@ -29,7 +29,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
 const VIEW_KEY="hoa_view";
 const readView=()=>{try{return localStorage.getItem(VIEW_KEY)==="cal"?"cal":"list"}catch(_){return "list"}};
 const S={events:new Map(),pending:[],q:"",date:"upcoming",pick:"",genres:new Set(),shown:PAGE,open:null,confirm:false,view:readView(),calMonth:"",sel:"",member:null,isKakao:false,counts:new Map(),att:new Map(),myAtt:new Set(),meTab:"up",peopleQ:"",adminMembers:null,memberQ:"",blocking:null,reviewTab:"events",leaving:false,
-  editing:null,editingPending:false,rejecting:null,loaded:false,user:null,isAdmin:false,adminName:"",flyer:{path:null,file:null,url:null}};
+  editing:null,editingPending:false,edits:[],myEdits:new Set(),resumeEdit:null,reqFor:null,rejecting:null,loaded:false,user:null,isAdmin:false,adminName:"",flyer:{path:null,file:null,url:null}};
 
 const CFG=window.HOA_CONFIG||{};
 // 로그인(카카오·이메일)만 Supabase Auth 로. 데이터는 모두 백엔드(CFG.apiBase)로 — 화면은 DB 를 직접 부르지 않는다
@@ -51,7 +51,7 @@ async function api(method,path,{body,auth=true,raw,type}={}){
 }
 const fromRow=r=>({id:r.id,status:r.status,title:r.title,start:r.start_date,end:r.end_date||"",time:r.start_time||"",venue:r.venue||"",
   genres:r.genres||[],url:r.url||"",kakao:r.kakao_url||"",memo:r.memo||"",flyerPath:r.flyer_path||"",flyer:r.flyer_url||"",credit:r.credit||"",
-  postedBy:r.posted_by_name||"",contact:(r.event_contacts&&(Array.isArray(r.event_contacts)?r.event_contacts[0]:r.event_contacts))||null});
+  postedBy:r.posted_by_name||"",editedBy:r.edited_by_name||"",contact:(r.event_contacts&&(Array.isArray(r.event_contacts)?r.event_contacts[0]:r.event_contacts))||null});
 
 /* ---------- filtering ---------- */
 function monthOptions(){const set=new Set(),d=new Date();d.setDate(1);d.setMonth(d.getMonth()-6);
@@ -184,8 +184,8 @@ function renderStats(){
 }
 function renderAdmin(){
   $("reviewBtn").hidden=!S.isAdmin;
-  $("pendN").textContent=S.pending.length;
-  $("reviewBtn").classList.toggle("has",S.pending.length>0);
+  $("pendN").textContent=S.pending.length+S.edits.length;
+  $("reviewBtn").classList.toggle("has",S.pending.length+S.edits.length>0);
   $("adminLink").textContent=S.user?(S.isAdmin?`운영진 ${S.adminName} · 로그아웃`:"로그아웃"):"운영진 로그인";
 }
 function renderView(){
@@ -287,9 +287,9 @@ function renderDetail(){
     ${e.memo?`<div class="memo">${esc(e.memo)}</div>`:""}
     ${e.url&&/^https?:\/\//i.test(e.url)?`<a class="link" href="${esc(e.url)}" target="_blank" rel="noopener">예매·정보 링크 열기 ↗</a>`:""}
     ${e.kakao&&KAKAO_RE.test(e.kakao)?`<a class="kakao" href="${esc(e.kakao)}" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg><span><b>카카오톡 오픈채팅방</b><small>이 행사 같이 갈 사람 모이는 방</small></span><i aria-hidden="true">↗</i></a>`:""}
-    <div class="who reg">등록: ${esc(e.postedBy||"운영진")}${credit}</div>
+    <div class="who reg">등록: ${esc(e.postedBy||"운영진")}${credit}${e.editedBy?` · 정보 수정 도움: ${esc(e.editedBy)}`:""}</div>
     ${S.isAdmin&&S.confirm?`<div class="confirm">“${esc(e.title)}” 일정을 삭제할까요? 되돌릴 수 없어요.<div class="acts"><button class="pill danger kr" id="delYes">삭제</button><button class="pill kr" id="delNo">취소</button></div></div>`:
-      `<div class="acts">${e.status!=="pending"?`<button class="pill solid kr share-btn" id="shareBtn"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M5 5l3-3 3 3M3 8v5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> 공유하기</button>`:""}${S.isAdmin?`<button class="pill kr" id="editBtn">수정</button><button class="pill kr" id="delBtn">삭제</button>`:""}</div>`}
+      `<div class="acts">${e.status!=="pending"?`<button class="pill solid kr share-btn" id="shareBtn"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M5 5l3-3 3 3M3 8v5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> 공유하기</button>`:""}${S.isAdmin?`<button class="pill kr" id="editBtn">수정</button><button class="pill kr" id="delBtn">삭제</button>`:e.status==="approved"?`<button class="pill kr" id="editReqBtn">${S.myEdits.has(e.id)?"수정 요청 대기 중":"정보 수정 요청"}</button>`:""}</div>`}
   </div></div>`;
 }
 /* ---------- deep link & share ---------- */
@@ -354,8 +354,9 @@ async function nativeShare(){
 
 function renderReview(){
   const box=$("reviewList");
-  const tabs=`<div class="rtabs" role="group" aria-label="운영"><button type="button" data-rtab="events" aria-pressed="${S.reviewTab!=="members"}">행사 제보 ${S.pending.length}</button><button type="button" data-rtab="members" aria-pressed="${S.reviewTab==="members"}">멤버${S.adminMembers?" "+S.adminMembers.filter(m=>m.status==="member").length:""}</button></div>`;
+  const tabs=`<div class="rtabs" role="group" aria-label="운영"><button type="button" data-rtab="events" aria-pressed="${S.reviewTab!=="members"&&S.reviewTab!=="edits"}">행사 제보 ${S.pending.length}</button><button type="button" data-rtab="edits" aria-pressed="${S.reviewTab==="edits"}">정보 수정 ${S.edits.length}</button><button type="button" data-rtab="members" aria-pressed="${S.reviewTab==="members"}">멤버${S.adminMembers?" "+S.adminMembers.filter(m=>m.status==="member").length:""}</button></div>`;
   if(S.reviewTab==="members"){box.innerHTML=tabs+renderMembersAdmin();return}
+  if(S.reviewTab==="edits"){box.innerHTML=tabs+renderEditsAdmin();return}
   if(!S.pending.length){box.innerHTML=tabs+`<div class="blank" style="margin:16px 22px 22px"><b>ALL CLEAR</b>승인 대기 중인 제보가 없어요.</div>`;return}
   box.innerHTML=tabs+S.pending.map(e=>{
     const c=e.contact||{};
@@ -389,9 +390,11 @@ async function loadEvents(){
   try{data=await api("GET","/events",{auth:false})}
   catch(_){setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
   S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
+  if(S.resumeEdit&&S.events.has(S.resumeEdit)){const id=S.resumeEdit;S.resumeEdit=null;openEditReq(id)}
 }
 async function loadPending(){
-  if(!API||!S.isAdmin){S.pending=[];renderAdmin();return}
+  if(!API||!S.isAdmin){S.pending=[];S.edits=[];renderAdmin();return}
+  loadEdits();
   let data;
   try{data=await api("GET","/admin/events/pending")}catch(_){toast("승인 대기 목록을 불러오지 못했어요");return}
   S.pending=data.map(fromRow);renderAdmin();if(!$("reviewScrim").hidden)renderReview();
@@ -401,7 +404,7 @@ async function refreshAuth(session){
   await loadMe();
   if(S.isKakao&&!S.member)openJoin();else runAfterLogin();
   S.adminMembers=null;
-  render();await Promise.all([loadPending(),loadAttendance()]);
+  render();await Promise.all([loadPending(),loadAttendance(),loadMyEdits()]);
 }
 
 /* image: shrink large photos before upload */
@@ -462,12 +465,14 @@ $("detailScrim").addEventListener("click",async e=>{
   else if(t.id==="delNo"){S.confirm=false;renderDetail()}
   else if(t.id==="delYes"){await removeEvent(S.open)}
   else if(t.id==="editBtn"){const id=S.open;closeDetail();openForm(id)}
+  else if(t.id==="editReqBtn"){openEditReq(S.open)}
   else if(t.id==="shareBtn"){const ev=S.events.get(S.open);if(ev)openShare(ev)}
 });
 $("reviewScrim").addEventListener("click",async e=>{
   if(e.target===$("reviewScrim")||e.target.closest("#closeReview")){closeSheet("reviewScrim");return}
   const t=e.target.closest("button");if(!t)return;const d=t.dataset;
-  if(d.rtab){S.reviewTab=d.rtab;S.blocking=null;if(d.rtab==="members")loadMembersAdmin();renderReview();return}
+  if(d.rtab){S.reviewTab=d.rtab;S.blocking=null;if(d.rtab==="members")loadMembersAdmin();if(d.rtab==="edits")loadEdits();renderReview();return}
+  if(d.editOk||d.editNo){t.disabled=true;await reviewEdit(d.editOk||d.editNo,!!d.editOk);return}
   if(d.block){S.blocking=d.block;renderReview();return}
   if(d.blockNo){S.blocking=null;renderReview();return}
   if(d.blockYes){t.disabled=true;await setBlocked(d.blockYes,true);return}
@@ -589,6 +594,83 @@ $("form").addEventListener("submit",async ev=>{
   }finally{btn.disabled=false;btn.textContent=label}
 });
 
+/* ---------- 정보 수정 요청 (크루원 → 운영진 승인) ---------- */
+const EDIT_FIELDS=[["title","행사 이름"],["start_date","날짜"],["end_date","종료일"],["start_time","시작 시간"],["venue","장소"],["genres","장르"],["url","예매·정보 링크"],["kakao_url","오픈채팅방"],["memo","소개"]];
+const evVal=(e,k)=>({title:e.title,start_date:e.start,end_date:e.end||"",start_time:e.time||"",venue:e.venue||"",genres:e.genres||[],url:e.url||"",kakao_url:e.kakao||"",memo:e.memo||""})[k];
+const showVal=(k,v)=>k==="genres"?((v||[]).join(", ")||"없음"):(v==null||v===""?"없음":String(v));
+let rGenres=new Set();
+function renderReqGenres(){$("r-genres").innerHTML=GENRES.map(g=>`<button type="button" class="tag${hl(g)}" data-rg="${esc(g)}" aria-pressed="${rGenres.has(g)}">${esc(g)}</button>`).join("")}
+function openEditReq(id){
+  const e=S.events.get(id);if(!e||!API)return;
+  if(!S.user){kakaoLogin("edit:"+id);return}
+  if(S.isAdmin){closeDetail();openForm(id);return}
+  if(!isMember()){toast(S.member?.status==="blocked"?"이용이 제한된 계정이에요":"크루원 가입 후 요청할 수 있어요");if(S.isKakao&&!S.member)openJoin();return}
+  S.reqFor=id;
+  $("r-event").textContent=`${md(e.start)} ${wd(e.start)} · ${e.title}`;
+  $("r-title").value=e.title;$("r-start").value=e.start;$("r-end").value=e.end||"";$("r-time").value=e.time||"";$("r-venue").value=e.venue||"";
+  $("r-url").value=e.url||"";$("r-kakao").value=e.kakao||"";$("r-memo").value=e.memo||"";$("r-reason").value="";
+  rGenres=new Set(e.genres||[]);renderReqGenres();$("r-msg").hidden=true;
+  $("r-pending").hidden=!S.myEdits.has(id);
+  closeDetail();openSheet("editReqScrim");setTimeout(()=>$("r-title").focus(),30);
+}
+function closeEditReq(){closeSheet("editReqScrim");const id=S.reqFor;S.reqFor=null;if(id&&S.events.has(id))openDetail(id)}
+async function loadMyEdits(){
+  S.myEdits=new Set();if(!API||!S.user||S.isAdmin)return;
+  let data=[];try{data=await api("GET","/me/edit-requests")}catch(_){}
+  (data||[]).forEach(id=>S.myEdits.add(id));
+}
+async function loadEdits(){
+  if(!API||!S.isAdmin){S.edits=[];return}
+  let data;try{data=await api("GET","/admin/edits")}catch(_){S.edits=[];return}
+  S.edits=data.filter(r=>r.events);renderAdmin();if(!$("reviewScrim").hidden&&S.reviewTab==="edits")renderReview();
+}
+function renderEditsAdmin(){
+  if(!S.edits.length)return `<div class="blank" style="margin:16px 22px 22px"><b>ALL CLEAR</b>대기 중인 정보 수정 요청이 없어요.</div>`;
+  return S.edits.map(r=>{
+    const e=fromRow(r.events),c=r.changes||{};
+    const rows=EDIT_FIELDS.filter(([k])=>k in c).map(([k,label])=>`<li><b>${label}</b><span class="was">${esc(showVal(k,evVal(e,k)))}</span><i aria-hidden="true">→</i><span class="now">${esc(showVal(k,c[k]))}</span></li>`).join("");
+    return `<article class="pend editreq"><div class="pinfo">
+      <div class="date">${md(e.start)} ${wd(e.start)}</div><div class="ctitle">${esc(e.title)}</div>
+      <ul class="diff">${rows}</ul>
+      ${r.reason?`<div class="note">“${esc(r.reason)}”</div>`:""}
+      <div class="who">요청: ${esc(r.nick)} · ${esc(String(r.created_at).slice(5,16).replace("T"," "))}</div>
+      <div class="acts"><button class="pill solid kr" data-edit-ok="${esc(r.id)}">승인하고 반영</button><button class="pill kr" data-edit-no="${esc(r.id)}">반려</button></div>
+    </div></article>`;
+  }).join("");
+}
+async function reviewEdit(id,ok){
+  let err=null;try{await api("POST","/admin/edits/"+encodeURIComponent(id)+(ok?"/approve":"/reject"))}catch(e){err=e}
+  if(err){const m=String(err.message||"");toast(m==="rejected"?"날짜가 맞지 않아 반영하지 못했어요. 반려 후 다시 요청받아 주세요":m==="event_gone"?"이미 지워졌거나 게시되지 않은 행사예요. 반려해 주세요":m==="not_found"?"이미 처리된 요청이에요":"처리하지 못했어요. 잠시 후 다시 시도해 주세요")}
+  else toast(ok?"수정 내용을 반영했어요":"요청을 반려했어요");
+  await Promise.all([loadEdits(),ok?loadEvents():null]);renderReview();
+}
+$("editReqForm").addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const id=S.reqFor,e=S.events.get(id);if(!e)return;
+  const start=$("r-start").value,end=$("r-end").value,kakao=$("r-kakao").value.trim(),url=$("r-url").value.trim();
+  const bad=!$("r-title").value.trim()?"행사 이름을 입력해 주세요":!start?"날짜를 골라 주세요":end&&end<start?"종료일은 시작일 이후로 골라 주세요"
+    :url&&!/^https?:\/\//i.test(url)?"링크는 https:// 로 시작해야 해요":kakao&&!KAKAO_RE.test(kakao)?"카카오톡 오픈채팅 링크를 확인해 주세요":"";
+  const msg=$("r-msg");if(bad){msg.textContent=bad;msg.hidden=false;return}
+  const now={title:$("r-title").value.trim(),start_date:start,end_date:end&&end>start?end:"",start_time:$("r-time").value||"",venue:$("r-venue").value.trim(),
+    genres:GENRES.filter(g=>rGenres.has(g)),url,kakao_url:kakao,memo:$("r-memo").value.trim()};
+  const changes={};
+  for(const [k] of EDIT_FIELDS){const a=evVal(e,k),b=now[k];if(k==="genres"?a.join("|")!==b.join("|"):String(a)!==String(b))changes[k]=b}
+  if(!Object.keys(changes).length){msg.textContent="바뀐 내용이 없어요. 고칠 칸을 수정해 주세요";msg.hidden=false;return}
+  const btn=$("r-send");btn.disabled=true;
+  try{
+    await api("POST","/events/"+encodeURIComponent(id)+"/edit-request",{body:{changes,reason:$("r-reason").value.trim()||null}});
+    S.myEdits.add(id);closeEditReq();toast("수정 요청을 보냈어요. 운영진이 확인하면 반영돼요");
+  }catch(err){
+    const m=String(err&&err.message||"");
+    msg.textContent=/no_changes/.test(m)?"바뀐 내용이 없어요":/member_only/.test(m)?"크루원만 요청할 수 있어요":/login_required/.test(m)||err?.status===401?"카카오 로그인 후 다시 시도해 주세요"
+      :/too_many/.test(m)?"대기 중인 요청이 많아요. 운영진 확인 후 다시 보내 주세요":/not_found/.test(m)?"게시된 행사만 수정 요청할 수 있어요":/invalid_/.test(m)?"입력한 내용을 다시 확인해 주세요":"보내지 못했어요. 잠시 후 다시 시도해 주세요";
+    msg.hidden=false;
+  }finally{btn.disabled=false}
+});
+$("r-genres").addEventListener("click",e=>{const b=e.target.closest("[data-rg]");if(!b)return;const g=b.dataset.rg;rGenres.has(g)?rGenres.delete(g):rGenres.add(g);renderReqGenres()});
+$("r-cancel").onclick=closeEditReq;
+$("editReqScrim").addEventListener("click",e=>{if(e.target===$("editReqScrim"))closeEditReq()});
+
 async function approve(id){
   try{await api("POST","/admin/events/"+encodeURIComponent(id)+"/approve")}
   catch(_){toast("승인하지 못했어요. 다시 시도해 주세요");renderReview();return}
@@ -681,6 +763,7 @@ function requestAdd(){
 }
 function runAfterLogin(){
   let a=null;try{a=sessionStorage.getItem(AFTER_KEY)}catch(_){}
+  if(a&&a.startsWith("edit:")&&isMember()){try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}const id=a.slice(5);if(S.events.has(id))openEditReq(id);else S.resumeEdit=id;return}
   if(a!=="add"||!S.member||S.member.status!=="member")return;
   try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}
   openForm(null);

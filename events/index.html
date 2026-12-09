@@ -1093,6 +1093,28 @@ html{scrollbar-color:var(--line-2) var(--bg)}
   </form>
 </div>
 
+<div class="scrim" id="editReqScrim" hidden>
+  <form class="sheet form" id="editReqForm" novalidate role="dialog" aria-modal="true" aria-labelledby="editReqTitle">
+    <h2 id="editReqTitle">EDIT REQUEST</h2>
+    <p class="lead"><b id="r-event"></b><br>고칠 칸만 바꿔서 보내 주세요. 운영진이 확인한 뒤 반영돼요.</p>
+    <p class="lead" id="r-pending" hidden>이 행사에 보낸 요청이 아직 대기 중이에요. 다시 보내면 새 요청으로 바뀌어요.</p>
+    <div class="field"><label for="r-title">행사 이름</label><input id="r-title" maxlength="90" autocomplete="off"></div>
+    <div class="grid3">
+      <div class="field"><label for="r-start">날짜</label><input id="r-start" type="date"></div>
+      <div class="field"><label for="r-end">종료일 (여러 날이면)</label><input id="r-end" type="date"></div>
+      <div class="field"><label for="r-time">시작 시간</label><input id="r-time" type="time"></div>
+    </div>
+    <div class="field"><label for="r-venue">장소</label><input id="r-venue" maxlength="60" autocomplete="off"></div>
+    <div class="field"><span class="lab">장르</span><div class="tags" id="r-genres"></div></div>
+    <div class="field"><label for="r-url">예매·정보 링크</label><input id="r-url" type="url" maxlength="300" placeholder="https://" autocomplete="off"></div>
+    <div class="field"><label for="r-kakao">카카오톡 오픈채팅방 링크</label><input id="r-kakao" type="url" maxlength="200" placeholder="https://open.kakao.com/o/..." autocomplete="off"></div>
+    <div class="field"><label for="r-memo">소개 (라인업 등)</label><textarea id="r-memo" maxlength="600"></textarea></div>
+    <div class="field"><label for="r-reason">운영진에게 남길 말 (선택)</label><input id="r-reason" maxlength="200" placeholder="예: 공식 인스타에서 시간이 23시로 바뀌었어요" autocomplete="off"></div>
+    <p class="err" id="r-msg" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="pill kr" id="r-cancel">취소</button><button type="submit" class="pill solid kr" id="r-send">수정 요청 보내기</button></div>
+  </form>
+</div>
+
 <div class="scrim" id="doneScrim" hidden>
   <div class="sheet small done" role="dialog" aria-modal="true" aria-labelledby="doneTitle">
     <span class="ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20"><path d="m4 10.5 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -1172,6 +1194,20 @@ html{scrollbar-color:var(--line-2) var(--bg)}
   </div>
 </div>
 
+<style>
+/* 정보 수정 요청 */
+.pend.editreq{display:block}
+.editreq .pinfo{width:100%;min-width:0}
+.editreq .diff{width:100%;list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.editreq .diff li{display:grid;grid-template-columns:86px minmax(0,max-content) auto minmax(0,1fr);gap:8px;align-items:start}
+.editreq .diff b{font-weight:600;opacity:.7}
+.editreq .diff .was{text-decoration:line-through;opacity:.55;word-break:break-all}
+.editreq .diff .now{font-weight:600;word-break:break-all}
+.editreq .diff .was,.editreq .diff .now{white-space:pre-line}
+.editreq .diff i{font-style:normal;opacity:.5}
+#editReqForm .err{margin:4px 0 0;display:block}
+@media (max-width:520px){.editreq .diff li{grid-template-columns:1fr;gap:2px}.editreq .diff i{display:none}.editreq .diff .now::before{content:"→ ";opacity:.5}}
+</style>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
 <!-- Vercel Web Analytics (방문자 수 집계) -->
@@ -1179,7 +1215,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 <script defer src="/_vercel/insights/script.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="config.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 <script>
 /* 상단바: 아래로 스크롤하면 숨기고, 위로 올리면 다시 보여줌 */
 (function hideBar(){
