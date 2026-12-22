@@ -3,7 +3,7 @@
 웹 화면(`../events/`)을 앱 안에 묶어 내는 Capacitor 8 껍데기입니다. 화면 코드는 웹과 같고, 이 폴더에는 앱 설정과 iOS·안드로이드 프로젝트만 있습니다.
 
 - `capacitor.config.json` — 앱 ID·이름·묶을 폴더(`www`)
-- `scripts/copy-web.mjs` — `../events` 를 `www/` 로 복사(앱 첫 화면 `www/index.html`, 공유 링크용 `siteOrigin` 추가). 웹 파일은 고치지 않습니다
+- `scripts/copy-web.mjs` — `../events` 를 `www/` 로 복사(앱 첫 화면 `www/index.html`, 공유 링크용 `siteOrigin` 추가). 웹 파일은 고치지 않습니다. 크리스마스 롤링페이퍼는 웹에만 있어 앱 묶음에서는 뺍니다(`index.html` 의 `<!--rp:start-->`\~`<!--rp:end-->` 와 `rp.*` 파일)
 - `web/app-auth.js` — 앱 전용 로그인. `copy:web` 이 앱 묶음에만 넣습니다
 - `ios/` — Xcode 프로젝트(Swift Package Manager, `pod install` 필요 없음)
 - `android/` — Gradle 프로젝트
@@ -74,6 +74,10 @@ jarsigner -verify app/build/outputs/bundle/release/app-release.aab   # 서명됐
 
 ## 알아 둘 것
 
+- iOS 는 아이폰 전용입니다(`TARGETED_DEVICE_FAMILY = 1`)
+- `Info.plist` 의 카메라 문구는 포스터 고르기에서 "사진 찍기"를 누를 때 씁니다. 사진 고르기는 시스템 선택 창이라 사진첩 권한 문구가 필요 없습니다
+- `ITSAppUsesNonExemptEncryption` 은 `false` 입니다. 앱은 운영체제의 HTTPS 와 웹뷰에 들어 있는 표준 해시(로그인 확인값)만 씁니다. 다른 암호화를 넣으면 다시 판단하세요
+- 안드로이드 권한은 `INTERNET` 하나입니다. 포스터 고르기는 시스템 파일 선택 창을 써서 권한이 필요 없습니다
 - API 는 `../events/config.js` 의 `apiBase`(절대 주소)를 그대로 부릅니다. 백엔드가 앱 출처(`capacitor://localhost`, `https://localhost`)를 허용해야 앱에서 데이터가 보입니다
 - 소셜 로그인은 시스템 브라우저로 열고 `com.hellofant.app://auth/callback` 으로 앱에 돌아옵니다(PKCE). 이 주소가 Supabase → Authentication → URL Configuration → Redirect URLs 에 있어야 합니다. 없으면 로그인 뒤 웹 사이트로 갑니다
 - 돌아오는 주소는 `web/app-auth.js`, `AndroidManifest.xml`·`strings.xml`, `Info.plist` 에 같은 값으로 들어 있습니다. `npm test` 가 서로 맞는지 봅니다

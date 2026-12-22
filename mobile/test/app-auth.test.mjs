@@ -15,13 +15,11 @@ function storage(init = {}) {
 }
 
 // 앱 화면 하나. local 을 넘기면 앱이 꺼졌다 켜진 것처럼 저장값만 이어진다
-function open({ platform = 'android', local = storage(), session = storage(), launchUrl, path = '/', exchangeError = null, openFails = false } = {}) {
-  const [pathname, q] = path.split('?')
-  const s = { local, session, toasts: [], opened: [], closed: 0, exchanged: [], oauth: [], replaced: [], on: {}, timers: new Map() }
+function open({ platform = 'android', local = storage(), session = storage(), launchUrl, exchangeError = null, openFails = false } = {}) {
+  const s = { local, session, toasts: [], opened: [], closed: 0, exchanged: [], oauth: [], on: {}, timers: new Map() }
   let timerId = 0
   const window = {
     localStorage: local, sessionStorage: session,
-    location: { pathname, search: q ? '?' + q : '', replace: (u) => s.replaced.push(u) },
     Capacitor: {
       isNativePlatform: () => platform !== 'web', getPlatform: () => platform,
       Plugins: {
@@ -65,15 +63,14 @@ test('iOS 는 로그인 창을 닫고, 같은 주소가 두 번 와도 한 번�
   assert.deepEqual(s.exchanged, ['abc'])
 })
 
-test('앱이 꺼졌다 돌아오면 이어 할 일을 되살리고 시작한 화면으로 간다', async () => {
-  const a = open({ path: '/events/rp.html?p=1', session: storage({ hoa_rp_after: 'write', other: 'x' }) })
+test('앱이 꺼졌다 돌아오면 이어 할 일을 되살린다', async () => {
+  const a = open({ session: storage({ hoa_after_login: 'report:1', other: 'x' }) })
   await a.auth.login('kakao')
   const url = CB + '?code=cold', b = open({ local: a.local, launchUrl: url })
   await flush(); await flush()
   assert.deepEqual(b.exchanged, ['cold'])
-  assert.equal(b.session.getItem('hoa_rp_after'), 'write')
+  assert.equal(b.session.getItem('hoa_after_login'), 'report:1')
   assert.equal(b.session.getItem('other'), null)
-  assert.deepEqual(b.replaced, ['/events/rp.html?p=1'])
   // 화면을 새로 열면 같은 시작 주소가 또 온다. 새 로그인이 진행 중이어도 옛 주소는 무시
   await b.auth.login('kakao')
   const c = open({ local: a.local, launchUrl: url }); await flush(); await flush()
@@ -104,7 +101,7 @@ test('코드 교환 실패·오래된 로그인·브라우저 열기 실패', as
   const s = open({ exchangeError: new Error('x') }); await s.auth.login('kakao')
   s.on.appUrlOpen({ url: CB + '?code=a' }); await flush()
   assert.match(s.toasts[0], /실패/)
-  const old = open({ local: storage({ hoa_app_login: JSON.stringify({ at: Date.now() - 16 * 60e3, from: '/' }) }) })
+  const old = open({ local: storage({ hoa_app_login: JSON.stringify({ at: Date.now() - 16 * 60e3 }) }) })
   old.on.appUrlOpen({ url: CB + '?code=a' }); await flush()
   assert.deepEqual(old.exchanged, []); assert.match(old.toasts[0], /시간이 지났/)
   const f = open({ openFails: true })

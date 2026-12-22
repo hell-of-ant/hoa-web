@@ -44,7 +44,7 @@ function errorText(r) {
   return '로그인에 실패했어요. 다시 시도해 주세요';
 }
 
-/* 앱이 꺼지면 sessionStorage(로그인 뒤 이어 할 일·쓰던 쪽지)가 사라져서 같이 적어 두고, 없는 것만 되살린다 */
+/* 앱이 꺼지면 sessionStorage(로그인 뒤 이어 할 일)가 사라져서 같이 적어 두고, 없는 것만 되살린다 */
 function takeSession() {
   const o = {};
   try { for (let i = 0; i < w.sessionStorage.length; i++) { const k = w.sessionStorage.key(i); if (k.startsWith('hoa_')) o[k] = w.sessionStorage.getItem(k); } } catch (_) {}
@@ -54,8 +54,6 @@ function putSession(o) {
   try { Object.keys(o || {}).forEach((k) => { if (w.sessionStorage.getItem(k) === null) w.sessionStorage.setItem(k, o[k]); }); } catch (_) {}
 }
 
-const isRp = (path) => /^\/events\/rp\.html(\?|$)/.test(path);
-const here = () => w.location.pathname + w.location.search;
 let sb = null, toast = () => {}, cancelTimer = 0;
 
 async function handleReturn(url) {
@@ -74,9 +72,8 @@ async function handleReturn(url) {
   putSession(pending.session);
   let error;
   try { ({ error } = await sb.auth.exchangeCodeForSession(r.code)); } catch (e) { error = e; }
-  if (error) { toast('로그인에 실패했어요. 다시 시도해 주세요'); return; }
-  // 캘린더는 로그인 상태 변화를 스스로 반영한다. 롤링페이퍼는 열 때만 읽어서 시작한 화면으로 다시 연다
-  if (isRp(pending.from)) w.location.replace(pending.from);
+  // 성공하면 캘린더가 로그인 상태 변화를 스스로 반영한다
+  if (error) toast('로그인에 실패했어요. 다시 시도해 주세요');
 }
 
 w.HOA_APP_AUTH = {
@@ -105,7 +102,7 @@ w.HOA_APP_AUTH = {
       const { data, error } = await sb.auth.signInWithOAuth({ provider, options });
       if (error) return { error };
       clearTimeout(cancelTimer);
-      write(PENDING_KEY, { at: Date.now(), from: here(), session: takeSession() });
+      write(PENDING_KEY, { at: Date.now(), session: takeSession() });
       await Browser.open({ url: data.url });
       return { error: null };
     } catch (error) { write(PENDING_KEY, null); return { error }; }
