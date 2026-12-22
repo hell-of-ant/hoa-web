@@ -624,6 +624,14 @@ main .wrap>.head{margin-top:16px}
 .ft-insta .ig.kk{background:#fee500;color:#191600}
 @media (max-width:480px){.ft-socials{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.ft-socials .ft-insta{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.ft-socials a.pill{min-width:96px;justify-content:center}}
 
+/* 개인정보처리방침·계정 삭제 안내 링크 */
+.ft-legal{display:flex;flex-wrap:wrap;gap:4px 16px}
+.ft-legal a,.legal-links a,.join .note a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.ft-legal a,.legal-links a{display:inline-flex;align-items:center;min-height:32px}
+.legal-links{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;padding:0 16px 16px;font-size:12.5px}
+.legal-links.left{justify-content:flex-start;padding:0}
+.ft-legal a:hover,.legal-links a:hover,.join .note a:hover{color:var(--fg)}
+
 /* genre collapse */
 .gtoggle{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:0;text-align:left;cursor:pointer}
 .gtoggle .gsel{color:var(--violet-2);letter-spacing:.06em}
@@ -1042,6 +1050,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
         <li>누구나 행사를 제보할 수 있어요. 운영진이 확인한 뒤 게시돼요.</li>
         <li>날짜·장소는 바뀔 수 있어요. 가기 전에 예매 링크에서 한 번 더 확인해 주세요.</li>
         <li><button class="ft-admin" id="adminLink" type="button">운영진 로그인</button></li>
+        <li class="ft-legal"><a href="/events/privacy.html">개인정보처리방침</a><a href="/events/delete-account.html">계정 삭제 안내</a></li>
       </ul>
       <span class="badge-u">비공식 팬메이드 · AI 활용 제작</span>
     </div>
@@ -1087,6 +1096,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
       <div class="field" id="f-insta-wrap"><label for="f-insta">내 인스타그램 아이디</label><input id="f-insta" maxlength="31" placeholder="@hoa__official" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="err" id="f-insta-err" hidden>인스타그램 아이디를 입력해 주세요. 영문, 숫자, 마침표, 밑줄만 쓸 수 있어요.</span></div>
       <div class="field"><label for="f-note">운영진에게 남길 말 (선택)</label><input id="f-note" maxlength="300" placeholder="예: 친구가 오거나이저예요" autocomplete="off"></div>
       <label class="check"><input type="checkbox" id="f-credit" checked><span>게시되면 제 인스타그램 아이디를 '제보'로 표시해도 좋아요</span></label>
+      <div class="legal-links left"><a href="https://hell-of-ant.com/events/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></div>
       <div class="hp" aria-hidden="true"><label for="f-hp">홈페이지</label><input id="f-hp" tabindex="-1" autocomplete="off"></div>
     </div>
     <div class="foot"><button type="button" class="pill kr" id="cancelBtn">취소</button><button type="submit" class="pill solid kr" id="saveBtn">저장</button></div>
@@ -1165,7 +1175,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
       </ul></details>
       <span class="err" id="j-consent-err" hidden>두 항목을 확인해 주세요.</span>
     </div>
-    <p class="note">같이 가는 행사에는 닉네임과 카카오 프로필 사진이 멤버에게만 보여요.</p>
+    <p class="note">같이 가는 행사에는 닉네임과 카카오 프로필 사진이 멤버에게만 보여요. <a href="https://hell-of-ant.com/events/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
     <div class="foot"><button type="button" class="pill kr" id="joinLater">나중에 할게요</button><button type="submit" class="pill solid kr" id="joinSend">멤버로 시작하기</button></div>
   </form>
 </div>
@@ -1174,6 +1184,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
   <div class="sheet small" role="dialog" aria-modal="true" aria-labelledby="meTitle">
     <div class="sheet-head"><h2 id="meTitle">MY</h2><button class="close" type="button" data-close="1" aria-label="닫기"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2 2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
     <div id="meBody"></div>
+    <div class="legal-links"><a href="/events/privacy.html">개인정보처리방침</a><a href="/events/delete-account.html">계정 삭제 안내</a></div>
   </div>
 </div>
 
