@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
 
+// 릴리스 서명(업로드 키) — android/keystore.properties(gitignore)의 storeFile·storePassword·keyAlias·keyPassword.
+// 파일이 없으면 서명 없이 빌드한다. storeFile 상대경로는 android/ 기준. 절차: mobile/README.md 「안드로이드 릴리스 서명」
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) { keystorePropsFile.withInputStream { keystoreProps.load(it) } }
+
 android {
     namespace = "com.hellofant.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -16,8 +22,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            release {
+                def storePath = keystoreProps.getProperty('storeFile')
+                storeFile = storePath ? rootProject.file(storePath) : null
+                storePassword = keystoreProps.getProperty('storePassword')
+                keyAlias = keystoreProps.getProperty('keyAlias')
+                keyPassword = keystoreProps.getProperty('keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -43,6 +63,17 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+// keystore.properties 가 있는데 항목이 빠지면 릴리스 서명 단계에서 빠진 이름을 알리고 멈춘다(AGP 기본 오류는 NPE).
+// 디버그 빌드는 영향 없음.
+if (keystorePropsFile.exists()) {
+    def missingKeys = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].findAll { !keystoreProps.getProperty(it) }
+    if (missingKeys) {
+        tasks.matching { it.name in ['signReleaseBundle', 'packageRelease'] }.configureEach {
+            doFirst { throw new GradleException("android/keystore.properties 에 빠진 항목: ${missingKeys.join(', ')}") }
+        }
+    }
+}
 
 try {
     def servicesJSON = file('google-services.json')

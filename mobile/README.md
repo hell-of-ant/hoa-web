@@ -48,6 +48,29 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties   # 저장소에 넣지 않는 �
 adb install -r app/build/outputs/apk/debug/app-debug.apk   # USB 디버깅 켠 폰에 설치
 ```
 
+### 안드로이드 릴리스 서명
+
+`android/app/build.gradle` 은 `android/keystore.properties` 가 **있으면** 업로드 키로 서명하고, **없으면** 서명 없는 AAB 를 만듭니다(서명 없는 AAB 는 Play 에 올릴 수 없습니다). 키 파일과 `keystore.properties` 는 저장소 밖·git 밖에 둡니다(`.gitignore` 가 `*.jks`·`*.keystore`·`keystore.properties` 를 막습니다).
+
+```properties
+storeFile=
+storePassword=
+keyAlias=upload
+keyPassword=
+```
+
+- 값은 따옴표 없이, 영문·숫자·기호(ASCII)만 씁니다. `storeFile` 은 절대경로를 권합니다(상대경로는 `android/` 기준, `~` 는 풀리지 않음)
+- 항목이 빠져 있으면 릴리스 서명 단계에서 빠진 이름을 알리고 멈춥니다. 디버그 빌드는 영향이 없습니다
+
+```sh
+npm run sync:android
+cd android
+./gradlew bundleRelease       # 결과: app/build/outputs/bundle/release/app-release.aab
+jarsigner -verify app/build/outputs/bundle/release/app-release.aab   # 서명됐으면 jar verified. / 없으면 jar is unsigned.
+```
+
+올릴 때마다 `app/build.gradle` 의 `versionCode` 를 1 이상 올립니다.
+
 ## 알아 둘 것
 
 - API 는 `../events/config.js` 의 `apiBase`(절대 주소)를 그대로 부릅니다. 백엔드가 앱 출처(`capacitor://localhost`, `https://localhost`)를 허용해야 앱에서 데이터가 보입니다
