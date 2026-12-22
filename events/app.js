@@ -29,7 +29,7 @@ const reduced=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
 const VIEW_KEY="hoa_view";
 const readView=()=>{try{return localStorage.getItem(VIEW_KEY)==="cal"?"cal":"list"}catch(_){return "list"}};
 const S={events:new Map(),pending:[],q:"",date:"upcoming",pick:"",genres:new Set(),shown:PAGE,open:null,confirm:false,view:readView(),calMonth:"",sel:"",member:null,isSocial:false,provider:"",counts:new Map(),att:new Map(),myAtt:new Set(),meTab:"up",peopleQ:"",adminMembers:null,memberQ:"",blocking:null,reviewTab:"events",leaving:false,
-  editing:null,editingPending:false,edits:[],myEdits:new Set(),resumeEdit:null,reqFor:null,rejecting:null,loaded:false,user:null,isAdmin:false,adminName:"",flyer:{path:null,file:null,url:null}};
+  editing:null,editingPending:false,edits:[],myEdits:new Set(),resumeEdit:null,reqFor:null,resumeReport:null,rejecting:null,canJoin:false,termsOk:undefined,blocks:null,blocksOpen:false,peopleMenu:null,peopleBlocking:false,reports:null,reportBlocking:null,gateAfter:null,loginAfter:null,justLoggedIn:false,loaded:false,user:null,isAdmin:false,adminName:"",flyer:{path:null,file:null,url:null}};
 
 const CFG=window.HOA_CONFIG||{};
 // 로그인(카카오·이메일)만 Supabase Auth 로. 데이터는 모두 백엔드(CFG.apiBase)로 — 화면은 DB 를 직접 부르지 않는다
@@ -38,7 +38,7 @@ const APP_AUTH=window.HOA_APP_AUTH||null;
 const sb=(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase)?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,APP_AUTH?.clientOptions):null;
 const API=(CFG.apiBase||"").replace(/\/+$/,"");
 /* 백엔드 호출. auth=true 면 로그인 토큰을 붙인다(없으면 붙이지 않음). 실패하면 {message:오류 이름, status} 를 던진다 */
-async function api(method,path,{body,auth=true,raw,type}={}){
+async function api(method,path,{body,auth=true,raw,type,onStatus}={}){
   if(!API)throw {message:"no_api",status:0};
   const h={};
   if(auth&&sb){try{const {data}=await sb.auth.getSession();const t=data?.session?.access_token;if(t)h.Authorization="Bearer "+t}catch(_){}}
@@ -49,8 +49,22 @@ async function api(method,path,{body,auth=true,raw,type}={}){
   try{res=await fetch(API+path,{method,headers:h,body:b})}catch(_){throw {message:"network",status:0}}
   const txt=await res.text();let j=null;try{j=txt?JSON.parse(txt):null}catch(_){}
   if(!res.ok)throw {message:(j&&j.error)||("http_"+res.status),status:res.status};
+  if(onStatus)onStatus(res.status);
   return j;
 }
+/* 이용 규칙 동의가 필요한 글쓰기. 동의 전(terms_ok:false)이거나 서버가 terms_required 를 주면 동의 창을 띄우고, 동의하면 하던 요청을 이어서 보낸다.
+   terms_ok 를 모르는(값이 없는) 서버에서는 창을 띄우지 않는다 */
+async function writeApi(method,path,opts){
+  if(S.termsOk===false&&!(await askTerms()))throw {message:"terms_cancelled",status:0};
+  try{return await api(method,path,opts)}
+  catch(err){
+    if(err.message!=="terms_required")throw err;
+    if(!(await askTerms()))throw {message:"terms_cancelled",status:0};
+    return api(method,path,opts);
+  }
+}
+/* 여러 글쓰기에 함께 쓰는 안내. 해당 없으면 빈 글자 */
+const ruleErr=m=>m==="banned_word"?"쓸 수 없는 표현이 들어 있어요. 다른 말로 바꿔 주세요":m==="terms_cancelled"||m==="terms_required"?"이용 규칙에 동의하면 이어서 할 수 있어요":"";
 const fromRow=r=>({id:r.id,status:r.status,title:r.title,start:r.start_date,end:r.end_date||"",time:r.start_time||"",venue:r.venue||"",
   genres:r.genres||[],url:r.url||"",kakao:r.kakao_url||"",memo:r.memo||"",flyerPath:r.flyer_path||"",flyer:r.flyer_url||"",credit:r.credit||"",
   postedBy:r.posted_by_name||"",editedBy:r.edited_by_name||"",contact:(r.event_contacts&&(Array.isArray(r.event_contacts)?r.event_contacts[0]:r.event_contacts))||null});
@@ -186,8 +200,8 @@ function renderStats(){
 }
 function renderAdmin(){
   $("reviewBtn").hidden=!S.isAdmin;
-  $("pendN").textContent=S.pending.length+S.edits.length;
-  $("reviewBtn").classList.toggle("has",S.pending.length+S.edits.length>0);
+  const waiting=S.pending.length+S.edits.length+(S.reports||[]).length;$("pendN").textContent=waiting;
+  $("reviewBtn").classList.toggle("has",waiting>0);
   $("adminLink").textContent=S.user?(S.isAdmin?`운영진 ${S.adminName} · 로그아웃`:"로그아웃"):"운영진 로그인";
 }
 function renderView(){
@@ -292,6 +306,7 @@ function renderDetail(){
     <div class="who reg">등록: ${esc(e.postedBy||"운영진")}${credit}${e.editedBy?` · 정보 수정 도움: ${esc(e.editedBy)}`:""}</div>
     ${S.isAdmin&&S.confirm?`<div class="confirm">“${esc(e.title)}” 일정을 삭제할까요? 되돌릴 수 없어요.<div class="acts"><button class="pill danger kr" id="delYes">삭제</button><button class="pill kr" id="delNo">취소</button></div></div>`:
       `<div class="acts">${e.status!=="pending"?`<button class="pill solid kr share-btn" id="shareBtn"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M5 5l3-3 3 3M3 8v5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> 공유하기</button>`:""}${S.isAdmin?`<button class="pill kr" id="editBtn">수정</button><button class="pill kr" id="delBtn">삭제</button>`:e.status==="approved"?`<button class="pill kr" id="editReqBtn">${S.myEdits.has(e.id)?"수정 요청 대기 중":"정보 수정 요청"}</button>`:""}</div>`}
+    ${!S.isAdmin&&e.status==="approved"?`<div class="textlinks left"><button type="button" id="reportBtn">이 행사 신고하기</button></div>`:""}
   </div></div>`;
 }
 /* ---------- deep link & share ---------- */
@@ -359,8 +374,9 @@ async function nativeShare(){
 
 function renderReview(){
   const box=$("reviewList");
-  const tabs=`<div class="rtabs" role="group" aria-label="운영"><button type="button" data-rtab="events" aria-pressed="${S.reviewTab!=="members"&&S.reviewTab!=="edits"}">행사 제보 ${S.pending.length}</button><button type="button" data-rtab="edits" aria-pressed="${S.reviewTab==="edits"}">정보 수정 ${S.edits.length}</button><button type="button" data-rtab="members" aria-pressed="${S.reviewTab==="members"}">멤버${S.adminMembers?" "+S.adminMembers.filter(m=>m.status==="member").length:""}</button></div>`;
+  const tabs=`<div class="rtabs" role="group" aria-label="운영"><button type="button" data-rtab="events" aria-pressed="${!["members","edits","reports"].includes(S.reviewTab)}">행사 제보 ${S.pending.length}</button><button type="button" data-rtab="edits" aria-pressed="${S.reviewTab==="edits"}">정보 수정 ${S.edits.length}</button><button type="button" data-rtab="reports" aria-pressed="${S.reviewTab==="reports"}">신고${S.reports?" "+S.reports.length:""}</button><button type="button" data-rtab="members" aria-pressed="${S.reviewTab==="members"}">멤버${S.adminMembers?" "+S.adminMembers.filter(m=>m.status==="member").length:""}</button></div>`;
   if(S.reviewTab==="members"){box.innerHTML=tabs+renderMembersAdmin();return}
+  if(S.reviewTab==="reports"){box.innerHTML=tabs+renderReportsAdmin();return}
   if(S.reviewTab==="edits"){box.innerHTML=tabs+renderEditsAdmin();return}
   if(!S.pending.length){box.innerHTML=tabs+`<div class="blank" style="margin:16px 22px 22px"><b>ALL CLEAR</b>승인 대기 중인 제보가 없어요.</div>`;return}
   box.innerHTML=tabs+S.pending.map(e=>{
@@ -396,18 +412,22 @@ async function loadEvents(){
   catch(_){setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
   S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
   if(S.resumeEdit&&S.events.has(S.resumeEdit)){const id=S.resumeEdit;S.resumeEdit=null;openEditReq(id)}
+  if(S.resumeReport&&S.events.has(S.resumeReport)){const id=S.resumeReport;S.resumeReport=null;openReport("event",id)}
 }
 async function loadPending(){
-  if(!API||!S.isAdmin){S.pending=[];S.edits=[];renderAdmin();return}
-  loadEdits();
+  if(!API||!S.isAdmin){S.pending=[];S.edits=[];S.reports=null;renderAdmin();return}
+  loadEdits();loadReports();
   let data;
   try{data=await api("GET","/admin/events/pending")}catch(_){toast("승인 대기 목록을 불러오지 못했어요");return}
   S.pending=data.map(fromRow);renderAdmin();if(!$("reviewScrim").hidden)renderReview();
 }
 async function refreshAuth(session){
+  if(session?.user?.id!==S.user?.id)S.blocks=null;
   S.user=session?.user||null;S.isAdmin=false;S.adminName="";
   await loadMe();
-  if(S.isSocial&&!S.member)openJoin();else runAfterLogin();
+  if(S.justLoggedIn&&S.user){S.justLoggedIn=false;toast(!S.meOk?"로그인했지만 내 정보를 불러오지 못했어요. 새로고침해 주세요":S.isAdmin?"운영진으로 로그인했어요":"로그인했어요")}
+  let after="";try{after=sessionStorage.getItem(AFTER_KEY)||""}catch(_){}
+  if(S.canJoin&&!S.member&&!after.startsWith("report:"))openJoin();else runAfterLogin();
   S.adminMembers=null;
   render();await Promise.all([loadPending(),loadAttendance(),loadMyEdits()]);
 }
@@ -454,12 +474,20 @@ $("shareUrl").addEventListener("focus",e=>e.target.select());
 $("kakaoShareBtn").onclick=kakaoShare;
 $("nativeShareBtn").onclick=nativeShare;
 $("toTop").onclick=()=>window.scrollTo({top:0,behavior:reduced()?"auto":"smooth"});
-$("reviewBtn").onclick=()=>{S.rejecting=null;S.blocking=null;if(S.reviewTab==="members")loadMembersAdmin();renderReview();openSheet("reviewScrim");loadPending()};
+$("reviewBtn").onclick=()=>{S.rejecting=null;S.blocking=null;S.reportBlocking=null;if(S.reviewTab==="members")loadMembersAdmin();renderReview();openSheet("reviewScrim");loadPending()};
 $("adminLink").onclick=async()=>{
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
   if(S.user){await sb.auth.signOut();toast("로그아웃했어요");return}
-  $("l-msg").textContent="운영진 계정의 이메일과 비밀번호를 입력해 주세요.";$("l-msg").classList.remove("bad");$("l-email").value="";$("l-pw").value="";openSheet("loginScrim");setTimeout(()=>$("l-email").focus(),30);
+  openEmailLogin(true);
 };
+/* 이메일 로그인 창 하나를 회원과 운영진이 같이 쓴다. 다른 것은 안내 글뿐이고, 운영진인지는 로그인 뒤 서버(/me)가 정한다. 새 이메일 가입은 받지 않는다 */
+function openEmailLogin(admin,after){
+  S.loginAdmin=!!admin;S.loginAfter=after||null;
+  $("loginTitle").textContent=admin?"ADMIN LOGIN":"EMAIL LOGIN";
+  $("l-msg").textContent=admin?"운영진 계정의 이메일과 비밀번호를 입력해 주세요.":`이메일 계정을 받은 분만 쓸 수 있어요. 처음이라면 ${LOGIN_WITH} 시작해 주세요.`;
+  $("l-msg").classList.remove("bad");$("l-email").value="";$("l-pw").value="";
+  closeSheet("gateScrim");openSheet("loginScrim");setTimeout(()=>$("l-email").focus(),30);
+}
 
 $("detailScrim").addEventListener("click",async e=>{
   if(e.target===$("detailScrim")||e.target.closest("#closeDetail")){closeDetail();return}
@@ -471,12 +499,17 @@ $("detailScrim").addEventListener("click",async e=>{
   else if(t.id==="delYes"){await removeEvent(S.open)}
   else if(t.id==="editBtn"){const id=S.open;closeDetail();openForm(id)}
   else if(t.id==="editReqBtn"){openEditReq(S.open)}
+  else if(t.id==="reportBtn"){openReport("event",S.open)}
   else if(t.id==="shareBtn"){const ev=S.events.get(S.open);if(ev)openShare(ev)}
 });
 $("reviewScrim").addEventListener("click",async e=>{
   if(e.target===$("reviewScrim")||e.target.closest("#closeReview")){closeSheet("reviewScrim");return}
   const t=e.target.closest("button");if(!t)return;const d=t.dataset;
-  if(d.rtab){S.reviewTab=d.rtab;S.blocking=null;if(d.rtab==="members")loadMembersAdmin();if(d.rtab==="edits")loadEdits();renderReview();return}
+  if(d.rtab){S.reviewTab=d.rtab;S.blocking=null;if(d.rtab==="members")loadMembersAdmin();if(d.rtab==="edits")loadEdits();if(d.rtab==="reports")loadReports();S.reportBlocking=null;renderReview();return}
+  if(d.repOpen){if(S.events.has(d.repOpen)){closeSheet("reviewScrim");openDetail(d.repOpen)}else toast("이미 지워졌거나 게시되지 않은 행사예요");return}
+  if(d.repAsk){S.reportBlocking=d.repAsk;renderReview();return}
+  if(d.repNo){S.reportBlocking=null;renderReview();return}
+  if(d.repNone||d.repBlock){t.disabled=true;await resolveReport(d.repNone||d.repBlock,d.repBlock?"block":"none");return}
   if(d.editOk||d.editNo){t.disabled=true;await reviewEdit(d.editOk||d.editNo,!!d.editOk);return}
   if(d.block){S.blocking=d.block;renderReview();return}
   if(d.blockNo){S.blocking=null;renderReview();return}
@@ -491,7 +524,8 @@ $("reviewScrim").addEventListener("click",async e=>{
 ["loginScrim","doneScrim","shareScrim"].forEach(id=>$(id).addEventListener("click",e=>{if(e.target===$(id)||e.target.closest("[data-close]"))closeSheet(id)}));
 $("reviewList").addEventListener("input",e=>{if(e.target.id==="memberQ"){S.memberQ=e.target.value;const pos=e.target.selectionStart;renderReview();const i=$("memberQ");if(i){i.focus();i.setSelectionRange(pos,pos)}}});
 document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;
-  for(const id of ["gateScrim","peopleScrim","joinScrim","meScrim","shareScrim","formScrim","loginScrim","doneScrim","reviewScrim"])if(!$(id).hidden){id==="formScrim"?closeForm():closeSheet(id);return}
+  if(!$("termsScrim").hidden){closeTerms(false);return}
+  for(const id of ["reportScrim","gateScrim","peopleScrim","joinScrim","meScrim","shareScrim","formScrim","loginScrim","doneScrim","reviewScrim"])if(!$(id).hidden){id==="formScrim"?closeForm():closeSheet(id);return}
   if(!$("detailScrim").hidden)closeDetail()});
 
 $("loginForm").addEventListener("submit",async e=>{
@@ -501,16 +535,19 @@ $("loginForm").addEventListener("submit",async e=>{
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){msg("이메일 주소를 확인해 주세요.");$("l-email").focus();return}
   if(!password){msg("비밀번호를 입력해 주세요.");$("l-pw").focus();return}
   const b=$("l-send");b.disabled=true;b.textContent="로그인 중…";
+  try{S.loginAfter?sessionStorage.setItem(AFTER_KEY,S.loginAfter):sessionStorage.removeItem(AFTER_KEY)}catch(_){}
+  S.justLoggedIn=true;
   const {error}=await sb.auth.signInWithPassword({email,password});
   b.disabled=false;b.textContent="로그인";
   if(error){
+    S.justLoggedIn=false;
     msg(/invalid login credentials/i.test(error.message)?"이메일 또는 비밀번호가 맞지 않아요."
-      :/email not confirmed/i.test(error.message)?"아직 확인되지 않은 계정이에요. 대표 운영진에게 계정 확인을 요청해 주세요."
+      :/email not confirmed/i.test(error.message)?(S.loginAdmin?"아직 확인되지 않은 계정이에요. 대표 운영진에게 계정 확인을 요청해 주세요.":"아직 확인되지 않은 계정이에요. 운영진에게 문의해 주세요.")
       :/rate|too many/i.test(error.message)?"로그인 시도가 많아요. 잠시 후 다시 시도해 주세요."
       :"로그인하지 못했어요. 잠시 후 다시 시도해 주세요.");
     $("l-pw").value="";$("l-pw").focus();return;
   }
-  $("l-pw").value="";closeSheet("loginScrim");toast("운영진으로 로그인했어요");
+  $("l-pw").value="";closeSheet("loginScrim");
 });
 
 /* ---------- form ---------- */
@@ -589,13 +626,13 @@ $("form").addEventListener("submit",async ev=>{
     await Promise.all([loadEvents(),loadPending()]);if(S.events.has(id))openDetail(id);
   }catch(err){
     const m=String(err&&err.message||"");
-    toast(/too_many_submissions/.test(m)?"제보가 많아요. 1시간 뒤에 다시 제보해 주세요"
+    toast(ruleErr(m)||(/too_many_submissions/.test(m)?"제보가 많아요. 1시간 뒤에 다시 제보해 주세요"
       :/queue_full/.test(m)?"지금은 제보가 밀려 있어요. 잠시 후 다시 시도해 주세요"
       :/invalid_instagram/.test(m)?"인스타그램 아이디를 확인해 주세요"
       :/invalid_kakao/.test(m)?"카카오톡 오픈채팅 링크를 확인해 주세요"
       :/past_date/.test(m)?"이미 지난 날짜는 제보할 수 없어요"
       :/admin_only|forbidden/.test(m)?"운영진만 할 수 있는 작업이에요"
-      :"보내지 못했어요. 잠시 후 다시 시도해 주세요");
+      :"보내지 못했어요. 잠시 후 다시 시도해 주세요"));
   }finally{btn.disabled=false;btn.textContent=label}
 });
 
@@ -607,9 +644,10 @@ let rGenres=new Set();
 function renderReqGenres(){$("r-genres").innerHTML=GENRES.map(g=>`<button type="button" class="tag${hl(g)}" data-rg="${esc(g)}" aria-pressed="${rGenres.has(g)}">${esc(g)}</button>`).join("")}
 function openEditReq(id){
   const e=S.events.get(id);if(!e||!API)return;
-  if(!S.user){startLogin("edit:"+id);return}
+  if(!S.user){openGate(id,"edit","edit:"+id);return}
   if(S.isAdmin){closeDetail();openForm(id);return}
-  if(!isMember()){toast(S.member?.status==="blocked"?"이용이 제한된 계정이에요":"크루원 가입 후 요청할 수 있어요");if(S.isSocial&&!S.member)openJoin();return}
+  if(!isMember()){toast(S.member?.status==="blocked"?"이용이 제한된 계정이에요":"크루원 가입 후 요청할 수 있어요");if(S.canJoin&&!S.member)openJoin();return}
+  if(S.termsOk===false){askTerms().then(ok=>{if(ok)openEditReq(id)});return}
   S.reqFor=id;
   $("r-event").textContent=`${md(e.start)} ${wd(e.start)} · ${e.title}`;
   $("r-title").value=e.title;$("r-start").value=e.start;$("r-end").value=e.end||"";$("r-time").value=e.time||"";$("r-venue").value=e.venue||"";
@@ -663,11 +701,11 @@ $("editReqForm").addEventListener("submit",async ev=>{
   if(!Object.keys(changes).length){msg.textContent="바뀐 내용이 없어요. 고칠 칸을 수정해 주세요";msg.hidden=false;return}
   const btn=$("r-send");btn.disabled=true;
   try{
-    await api("POST","/events/"+encodeURIComponent(id)+"/edit-request",{body:{changes,reason:$("r-reason").value.trim()||null}});
+    await writeApi("POST","/events/"+encodeURIComponent(id)+"/edit-request",{body:{changes,reason:$("r-reason").value.trim()||null}});
     S.myEdits.add(id);closeEditReq();toast("수정 요청을 보냈어요. 운영진이 확인하면 반영돼요");
   }catch(err){
     const m=String(err&&err.message||"");
-    msg.textContent=/no_changes/.test(m)?"바뀐 내용이 없어요":/member_only/.test(m)?"크루원만 요청할 수 있어요":/login_required/.test(m)||err?.status===401?"카카오 로그인 후 다시 시도해 주세요"
+    msg.textContent=ruleErr(m)?ruleErr(m):/no_changes/.test(m)?"바뀐 내용이 없어요":/member_only/.test(m)?"크루원만 요청할 수 있어요. 이용이 제한됐다면 운영진에게 문의해 주세요":/login_required/.test(m)||err?.status===401?"로그인 후 다시 시도해 주세요"
       :/too_many/.test(m)?"대기 중인 요청이 많아요. 운영진 확인 후 다시 보내 주세요":/not_found/.test(m)?"게시된 행사만 수정 요청할 수 있어요":/invalid_/.test(m)?"입력한 내용을 다시 확인해 주세요":"보내지 못했어요. 잠시 후 다시 시도해 주세요";
     msg.hidden=false;
   }finally{btn.disabled=false}
@@ -721,11 +759,14 @@ async function loadCounts(){
   try{data=await api("GET","/events/counts",{auth:false})}catch(_){return}
   S.counts=new Map(data.map(r=>[r.event_id,r.n]));render();
 }
+let attSeq=0;   // 로그인 알림이 겹쳐 여러 번 불려도 마지막 응답만 쓴다(같은 사람이 겹쳐 보이거나 방금 차단한 사람이 되살아나지 않게)
 async function loadAttendance(){
+  const seq=++attSeq;
+  if(!API||!canSeeCrew()){S.att=new Map();S.myAtt=new Set();render();return}
+  let data=[];
+  try{data=await api("GET","/attendance")}catch(_){}
+  if(seq!==attSeq)return;
   S.att=new Map();S.myAtt=new Set();
-  if(!API||!canSeeCrew()){render();return}
-  let data;
-  try{data=await api("GET","/attendance")}catch(_){render();return}
   for(const r of data){
     if(!r.members)continue;
     const a={user_id:r.user_id,created_at:r.created_at,m:r.members};
@@ -737,11 +778,14 @@ async function loadAttendance(){
 }
 /* 내 정보 — 운영진인지·운영진 이름·회원 정보를 백엔드 /me 한 번으로 */
 async function loadMe(){
-  S.member=null;S.isSocial=false;S.provider="";
+  S.member=null;S.isSocial=false;S.canJoin=false;S.provider="";S.termsOk=undefined;S.meOk=false;
   if(!S.user)return;
   const ids=[S.user.app_metadata?.provider,...(S.user.identities||[]).map(i=>i.provider)];
-  S.provider=ids.find(p=>PROVIDERS[p])||"";S.isSocial=!!S.provider;
-  try{const me=await api("GET","/me");S.isAdmin=!!me.is_admin;S.adminName=S.isAdmin?(me.admin_name||"운영진"):"";S.member=me.member||null}
+  S.provider=ids.find(p=>PROVIDERS[p])||"";S.isSocial=S.canJoin=!!S.provider;
+  // 이메일 계정은 운영진인지 회원인지 /me 로만 알 수 있어, 한 번 실패하면 다시 묻는다
+  try{const me=await api("GET","/me").catch(()=>api("GET","/me"));S.meOk=true;S.isAdmin=!!me.is_admin;S.adminName=S.isAdmin?(me.admin_name||"운영진"):"";S.member=me.member||null;S.termsOk=me.terms_ok;
+    // 이메일 회원도 가입·이용한다. 운영진 전용 이메일 계정은 예전처럼 가입 창을 띄우지 않는다(/me 를 받은 뒤에만 정함)
+    if(!S.isAdmin)S.canJoin=true}
   catch(_){}
 }
 
@@ -750,11 +794,11 @@ function renderAccount(){
   const kb=$("kakaoBtn"),mb=$("meBtn");
   kb.hidden=true;
   const guest=!!sb&&!S.user;
-  mb.hidden=!(S.isSocial||guest);
+  mb.hidden=!(S.canJoin||guest);
   mb.classList.toggle("guest",guest);
   mb.setAttribute("aria-label",guest?"로그인":"내 정보");
   if(guest)mb.innerHTML='<svg width="17" height="17" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.8 14c.6-2.8 2.8-4.3 5.2-4.3s4.6 1.5 5.2 4.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-  else if(S.isSocial)mb.innerHTML=avatar(S.member||{nickname:kakaoName()});
+  else if(S.canJoin)mb.innerHTML=avatar(S.member||{nickname:kakaoName()});
 }
 const kakaoName=()=>S.user?.user_metadata?.name||S.user?.user_metadata?.full_name||S.user?.user_metadata?.nickname||"";
 const kakaoAvatar=()=>{const u=S.user?.user_metadata?.avatar_url||S.user?.user_metadata?.picture||"";return u.replace(/^http:\/\//i,"https://")};
@@ -766,7 +810,8 @@ const LOGIN_WITH=AUTH.length===1?`${PROVIDERS[AUTH[0]].label}로`:"소셜 계정
 const KAKAO_ICON='<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg>';
 function renderGateLogins(){
   const box=$("gateLogins");if(!box)return;
-  box.innerHTML=AUTH.map(p=>`<button class="pill ${PROVIDERS[p].cls} lg" type="button" data-provider="${p}">${p==="kakao"?KAKAO_ICON:""}${esc(PROVIDERS[p].cta)}</button>`).join("");
+  if(S.user){box.innerHTML=`<button class="pill solid kr lg" type="button" data-provider="${AUTH[0]}">멤버로 시작하기</button>`;return}
+  box.innerHTML=AUTH.map(p=>`<button class="pill ${PROVIDERS[p].cls} lg" type="button" data-provider="${p}">${p==="kakao"?KAKAO_ICON:""}${esc(PROVIDERS[p].cta)}</button>`).join("")+`<div class="textlinks"><button type="button" data-email-login="1">이메일로 로그인</button></div>`;
 }
 function requestAdd(){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
@@ -774,14 +819,16 @@ function requestAdd(){
   if(!S.user){openGate(null,"add");return}
   if(S.member?.status==="blocked"){toast("이용이 제한된 계정이에요");return}
   if(!S.member){try{sessionStorage.setItem(AFTER_KEY,"add")}catch(_){}openJoin();return}
+  if(S.termsOk===false){askTerms().then(ok=>{if(ok)openForm(null)});return}
   openForm(null);
 }
 function runAfterLogin(){
   let a=null;try{a=sessionStorage.getItem(AFTER_KEY)}catch(_){}
+  if(a&&a.startsWith("report:")&&S.user){try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}const id=a.slice(7);if(S.events.has(id))openReport("event",id);else S.resumeReport=id;return}
   if(a&&a.startsWith("edit:")&&isMember()){try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}const id=a.slice(5);if(S.events.has(id))openEditReq(id);else S.resumeEdit=id;return}
   if(a!=="add"||!S.member||S.member.status!=="member")return;
   try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}
-  openForm(null);
+  requestAdd();
 }
 async function socialLogin(provider,after){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
@@ -790,8 +837,8 @@ async function socialLogin(provider,after){
   const {error}=APP_AUTH?await APP_AUTH.login(provider):await sb.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname+location.search}});
   if(error)toast(`${PROVIDERS[provider].label} 로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요`);
 }
-/* 로그인 시작: 로그인 종류가 하나면 바로, 여럿이면 고르는 창 */
-function startLogin(after){AUTH.length===1?socialLogin(AUTH[0],after):openGate(null,after==="add"?"add":"login")}
+/* 로그인 시작: 소셜 로그인과 이메일 중에 고르는 창 */
+function startLogin(){openGate(null,"login")}
 
 /* crew week */
 function weekRange(){
@@ -858,12 +905,20 @@ async function toggleAttend(id){
 }
 
 /* gate (E01) */
-function openGate(id,mode){
+function openGate(id,mode,after){
   const n=id?countOf(id):0;
-  S.gateMode=mode;
+  S.gateAfter=after||(mode==="add"?"add":null);
   if(mode==="login"){
     $("gateTitle").textContent="개미지옥 크루로 시작해요";
     $("gateText").textContent=`${LOGIN_WITH} 시작하면 가고 싶은 행사에 갈래요를 누르고, 같이 가는 크루를 볼 수 있어요.`;
+    $("gateGhosts").innerHTML="";
+  }else if(mode==="report"){
+    $("gateTitle").textContent="로그인하고 신고해 주세요";
+    $("gateText").textContent="로그인하면 바로 신고를 이어서 보낼 수 있어요. 누가 신고했는지는 운영진만 봐요.";
+    $("gateGhosts").innerHTML="";
+  }else if(mode==="edit"){
+    $("gateTitle").textContent="로그인하고 수정을 요청해 주세요";
+    $("gateText").textContent=`${LOGIN_WITH} 로그인하면 행사 정보를 고쳐 달라고 요청할 수 있어요. 운영진이 확인한 뒤 반영돼요.`;
     $("gateGhosts").innerHTML="";
   }else if(mode==="add"){
     $("gateTitle").textContent="로그인하고 행사를 제보해 주세요";
@@ -882,28 +937,154 @@ function openGate(id,mode){
 let peopleFor=null;
 function openPeople(id){
   if(!canSeeCrew()){openGate(id,"guest");return}
-  peopleFor=id;S.peopleQ="";renderPeople();openSheet("peopleScrim");
+  peopleFor=id;S.peopleQ="";S.peopleMenu=null;S.peopleBlocking=false;renderPeople();openSheet("peopleScrim");
 }
 function renderPeople(){
   const e=S.events.get(peopleFor);if(!e){closeSheet("peopleScrim");return}
   const all=attendeesOf(peopleFor),q=(S.peopleQ||"").toLowerCase();
   const list=q?all.filter(a=>(a.m.nickname+" "+(a.m.instagram||"")).toLowerCase().includes(q)):all;
-  $("peopleTitle").textContent=`${endOf(e)<today()?"같이 간":"같이 가는"} 멤버 ${all.length}`;
+  // 서로 차단했거나 차단된 사람은 줄이 빠지지만 인원 수에는 들어 있다. 제목은 행사 화면과 같은 인원 수로 맞추고, 누가 왜 빠졌는지는 밝히지 않는다
+  const total=Math.max(countOf(peopleFor),all.length);
+  $("peopleTitle").textContent=`${endOf(e)<today()?"같이 간":"같이 가는"} 멤버 ${total}`;
   $("peopleBody").innerHTML=`<div class="plist">
     <div class="sub" style="color:var(--muted);font-size:13px">${esc(e.title)} · ${md(e.start)} ${wd(e.start)}</div>
     ${all.length>12?`<label class="search"><input id="peopleQ" type="search" placeholder="닉네임 검색" value="${esc(S.peopleQ||"")}" aria-label="닉네임 검색"></label>`:""}
-    ${list.map(a=>`<div class="prow">${avatar(a.m)}<span class="pn"><b>${esc(a.m.nickname)}${a.user_id===S.user?.id?'<span class="badge-me">나</span>':""}</b><small>${esc((a.m.genres||[]).join(" · ")||" ")}</small></span>${a.m.instagram?`<a href="https://www.instagram.com/${encodeURIComponent(a.m.instagram)}/" target="_blank" rel="noopener">@${esc(a.m.instagram)} ↗</a>`:""}</div>`).join("")||`<div style="color:var(--muted)">검색 결과가 없어요.</div>`}
+    ${list.map(personHTML).join("")||`<div style="color:var(--muted)">${q?"검색 결과가 없어요.":"지금 보여 드릴 멤버가 없어요."}</div>`}
+    ${!q&&all.length&&total>all.length?`<div class="sub" style="color:var(--muted);font-size:12.5px">목록에 보이지 않는 멤버가 있을 수 있어요.</div>`:""}
   </div>`;
+}
+
+function personHTML(a){
+  const me=a.user_id===S.user?.id,uid=esc(a.user_id),open=!me&&S.peopleMenu===a.user_id,name=esc(a.m.nickname);
+  return `<div class="pitem"><div class="prow">${avatar(a.m)}<span class="pn"><b>${name}${me?'<span class="badge-me">나</span>':""}</b><small>${esc((a.m.genres||[]).join(" · ")||" ")}</small></span>${a.m.instagram?`<a href="https://www.instagram.com/${encodeURIComponent(a.m.instagram)}/" target="_blank" rel="noopener">@${esc(a.m.instagram)} ↗</a>`:""}${me?"":`<button type="button" class="pmore" data-pmenu="${uid}" aria-expanded="${open}" aria-label="${name}님 신고·차단" title="신고·차단"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></svg></button>`}</div>
+    ${!open?"":S.peopleBlocking?`<div class="confirm">${name}님을 차단할까요? 멤버 목록에서 서로 보이지 않게 돼요. 내 정보에서 다시 풀 수 있어요.<div class="acts"><button type="button" class="pill danger kr" data-pblock-yes="${uid}">차단하기</button><button type="button" class="pill kr" data-pblock-no="1">취소</button></div></div>`
+      :`<div class="acts pacts"><button type="button" class="pill kr" data-preport="${uid}">신고하기</button><button type="button" class="pill kr" data-pblock="${uid}">차단하기</button></div>`}</div>`;
+}
+
+/* ---------- 이용자 차단 (나에게만 적용) ---------- */
+async function blockUser(uid){
+  try{await api("PUT","/me/blocks/"+encodeURIComponent(uid))}
+  catch(err){toast(err.status===401?"로그인이 풀렸어요. 다시 로그인해 주세요":err.message==="self"?"나를 차단할 수는 없어요":err.message==="not_found"?"이미 탈퇴한 회원이에요":"차단하지 못했어요. 잠시 후 다시 시도해 주세요");S.peopleBlocking=false;renderPeople();if(err.message==="not_found")loadAttendance();return}
+  // 다시 불러오기 전에도 바로 사라지게 가진 목록에서 먼저 뺀다
+  for(const [id,list] of S.att)S.att.set(id,list.filter(a=>a.user_id!==uid));
+  S.peopleMenu=null;S.peopleBlocking=false;S.blocks=null;render();
+  toast("차단했어요. 내 정보에서 풀 수 있어요");
+  loadAttendance();
+}
+async function loadBlocks(){
+  let data;try{data=await api("GET","/me/blocks")}catch(_){data=false}
+  S.blocks=Array.isArray(data)?data:false;if(!$("meScrim").hidden)renderMe();
+}
+async function unblockUser(uid){
+  try{await api("DELETE","/me/blocks/"+encodeURIComponent(uid))}
+  catch(_){toast("차단을 풀지 못했어요. 잠시 후 다시 시도해 주세요");renderMe();return}
+  if(S.blocks)S.blocks=S.blocks.filter(b=>b.user_id!==uid);
+  renderMe();toast("차단을 풀었어요");loadAttendance();
+}
+function blocksHTML(){
+  if(!S.blocksOpen)return "";
+  const b=S.blocks;
+  return `<div class="blocks">${b===null?`<p>불러오는 중이에요…</p>`:b===false?`<p>차단 목록을 불러오지 못했어요. 잠시 후 다시 열어 주세요.</p>`:b.length?b.map(m=>`<div class="prow">${avatar(m)}<span class="pn"><b>${esc(m.nickname||"알 수 없음")}</b></span><button type="button" class="pill kr" data-unblock-user="${esc(m.user_id)}" aria-label="${esc(m.nickname||"알 수 없음")}님 차단 풀기">풀기</button></div>`).join(""):`<p>차단한 사람이 없어요.</p>`}</div>`;
+}
+
+/* ---------- 신고 ---------- */
+const REASONS=[["abuse","욕설·괴롭힘"],["sexual","성적인 내용"],["hate","혐오·차별"],["spam","광고·도배"],["impersonation","사칭·거짓 정보"],["other","그 밖의 이유"]];
+const reasonLabel=k=>(REASONS.find(r=>r[0]===k)||[,k])[1];
+const CONTACT="admin.fairytooth@gmail.com";
+let reportFor=null;
+function openReport(kind,id,name){
+  if(!S.user){openGate(id,"report","report:"+id);return}
+  if(kind==="event"){const e=S.events.get(id);if(!e)return;name=e.title}
+  reportFor={kind,id};
+  $("rep-target").textContent=kind==="event"?`행사 · ${name}`:`멤버 · ${name}`;
+  $("rep-reasons").innerHTML=REASONS.map(([k,l])=>`<label class="chk"><input type="radio" name="rep-reason" value="${k}"><span>${l}</span></label>`).join("");
+  $("rep-note").value="";$("rep-msg").hidden=true;$("reportForm").hidden=false;$("reportDone").hidden=true;
+  openSheet("reportScrim");setTimeout(()=>$("rep-reasons").querySelector("input").focus(),30);
+}
+$("rep-reasons").addEventListener("change",()=>{$("rep-msg").hidden=true});
+$("reportForm").addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const f=reportFor;if(!f)return;
+  const msg=$("rep-msg"),say=t=>{msg.textContent=t;msg.hidden=false};
+  const reason=$("rep-reasons").querySelector("input:checked")?.value;if(!reason){say("신고하는 이유를 골라 주세요");return}
+  const note=$("rep-note").value.trim(),body={kind:f.kind,target_id:f.id,reason};if(note)body.note=note;
+  const b=$("rep-send");b.disabled=true;msg.hidden=true;
+  let status=0;
+  try{await api("POST","/reports",{body,onStatus:s=>{status=s}})}
+  catch(err){
+    const m=err.message;
+    say(m==="self"?"나를 신고할 수는 없어요":m==="blocked"?"이용이 제한된 계정이라 신고를 보낼 수 없어요. "+CONTACT+" 로 알려 주세요":m==="bad_note"?"내용은 300자까지 쓸 수 있어요":m==="too_many"?"오늘은 신고를 더 보낼 수 없어요. 급하면 "+CONTACT+" 로 알려 주세요":m==="not_found"?"이미 탈퇴했거나 지워진 대상이에요"
+      :err.status===401?"로그인이 풀렸어요. 다시 로그인해 주세요":"신고를 보내지 못했어요. 잠시 후 다시 시도하거나 "+CONTACT+" 로 알려 주세요");
+    return;
+  }finally{b.disabled=false}
+  if(reportFor!==f||$("reportScrim").hidden){toast("신고를 보냈어요");return}
+  $("rep-done-msg").textContent=status===200?"이미 보내신 신고를 운영진이 확인하고 있어요. 더 알릴 내용이 있으면 "+CONTACT+" 로 보내 주세요.":"운영진이 확인하고 규칙에 따라 처리할게요. 누가 신고했는지는 상대에게 알리지 않아요.";
+  $("rep-block").hidden=f.kind!=="member"||$("peopleScrim").hidden;
+  $("reportForm").hidden=true;$("reportDone").hidden=false;$("rep-close").focus();
+});
+$("rep-block").onclick=()=>{closeSheet("reportScrim");S.peopleMenu=reportFor.id;S.peopleBlocking=true;renderPeople();$("peopleBody").querySelector(".confirm")?.scrollIntoView({block:"nearest"})};
+
+/* ---------- 이용 규칙 동의 ---------- */
+let termsWait=null;
+function askTerms(){
+  if(termsWait)return termsWait.promise;
+  const w={};w.promise=new Promise(r=>{w.done=r});termsWait=w;
+  $("terms-msg").hidden=true;openSheet("termsScrim");setTimeout(()=>$("terms-ok").focus(),30);
+  return w.promise;
+}
+function closeTerms(ok){closeSheet("termsScrim");const w=termsWait;termsWait=null;if(w)w.done(ok)}
+async function agreeTerms(){await api("POST","/me/terms",{body:{version:CFG.termsVersion}});S.termsOk=true}
+const termsErr=err=>err.message==="bad_version"?"이용 규칙이 새로 바뀌었어요. 화면을 새로고침하거나 앱을 업데이트해 주세요":"동의를 저장하지 못했어요. 잠시 후 다시 시도해 주세요";
+$("terms-ok").onclick=async()=>{
+  const b=$("terms-ok");b.disabled=true;
+  try{await agreeTerms()}catch(err){$("terms-msg").textContent=termsErr(err);$("terms-msg").hidden=false;return}finally{b.disabled=false}
+  closeTerms(true);
+};
+$("termsScrim").addEventListener("click",e=>{if(e.target===$("termsScrim")||e.target.closest("[data-close]"))closeTerms(false)});
+
+/* ---------- 운영진: 신고 처리 ---------- */
+async function loadReports(){
+  if(!API||!S.isAdmin){S.reports=null;return}
+  try{const d=await api("GET","/admin/reports?state=open");S.reports=Array.isArray(d)?d:false}catch(_){S.reports=false}
+  renderAdmin();if(!$("reviewScrim").hidden)renderReview();
+}
+function renderReportsAdmin(){
+  const box=(b,t)=>`<div class="blank" style="margin:16px 22px 22px"><b>${b}</b>${t}</div>`;
+  if(S.reports===null)return box("LOADING","신고 목록을 불러오는 중이에요…");
+  if(!S.reports)return box("ERROR","신고 목록을 불러오지 못했어요. 잠시 후 다시 열어 주세요.");
+  if(!S.reports.length)return box("ALL CLEAR","확인할 신고가 없어요.");
+  return S.reports.map(r=>{
+    const ev=r.kind==="event",id=esc(r.id);
+    // 이름이 null 이면 이미 탈퇴·삭제됨. 차단·행사 보기는 대상이 남아 있을 때만
+    const gone=r.target_name==null,target=gone?(ev?"지워진 행사":"탈퇴한 회원"):r.target_name,who=r.reporter_name||(r.reporter_id?"가입하지 않은 계정":"탈퇴한 회원");
+    const main=gone?"":ev?`<button class="pill solid kr" data-rep-open="${esc(r.target_id)}">행사 보기</button>`:r.target_status==="blocked"?"":`<button class="pill solid kr" data-rep-ask="${id}">회원 차단</button>`;
+    return `<article class="pend editreq"><div class="pinfo">
+      <div class="date">${ev?"행사":"멤버"} 신고 · ${esc(reasonLabel(r.reason))}</div><div class="ctitle">${esc(target)}${!ev&&r.target_status==="blocked"?' <span class="badge-me" style="background:var(--danger)">이미 차단됨</span>':""}</div>
+      ${r.note?`<div class="note">“${esc(r.note)}”</div>`:""}
+      <div class="who">신고: ${esc(who)} · ${esc(kstTime(r.created_at))}</div>
+      ${S.reportBlocking===String(r.id)?`<div class="confirm">${esc(target)}님을 개미지옥에서 차단할까요? 이용이 제한되고 갈래요 목록에서도 빠져요.<div class="acts"><button class="pill danger kr" data-rep-block="${id}">회원 차단</button><button class="pill kr" data-rep-no="1">취소</button></div></div>`
+        :`<div class="acts">${main}<button class="pill kr" data-rep-none="${id}">처리 안 함</button></div>`}
+    </div></article>`;
+  }).join("");
+}
+const kstTime=t=>{const d=new Date(t);return isNaN(d)?"":new Date(d.getTime()+9*3600e3).toISOString().slice(5,16).replace("T"," ")};
+async function resolveReport(id,action){
+  let err=null;try{await api("POST","/admin/reports/"+encodeURIComponent(id)+"/resolve",{body:{action}})}catch(e){err=e}
+  S.reportBlocking=null;
+  toast(!err?(action==="block"?"회원을 차단하고 신고를 닫았어요":"조치 없이 신고를 닫았어요"):err.message==="already_resolved"?"이미 처리된 신고예요":err.message==="not_found"?(action==="block"?"이미 탈퇴한 회원이에요. 처리 안 함으로 닫아 주세요":"이미 없는 신고예요"):"처리하지 못했어요. 잠시 후 다시 시도해 주세요");
+  await loadReports();
+  if(!err&&action==="block"){loadMembersAdmin();loadCounts();loadAttendance()}
 }
 
 /* join (S03) */
 let jGenres=new Set(),joinEdit=false;
 function openJoin(edit){
   if(!S.user)return;
+  if(edit&&S.termsOk===false){askTerms().then(ok=>{if(ok)openJoin(true)});return}
   joinEdit=!!edit;const m=S.member;
   $("joinTitle").textContent=edit?"EDIT PROFILE":"JOIN";
   $("joinLead").textContent=edit?"닉네임과 인스타그램, 좋아하는 장르를 고칠 수 있어요.":"개미지옥 멤버가 되면 같이 가는 크루를 볼 수 있어요. 가입하면 바로 멤버가 돼요.";
-  $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||"내 계정")}</b><small>${esc((PROVIDERS[S.provider]?.label||"소셜"))} 계정으로 로그인했어요</small></span>`;
+  $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||S.user.email||"내 계정")}</b><small>${esc(PROVIDERS[S.provider]?.label||"이메일")} 계정으로 로그인했어요</small></span>`;
   $("j-nick").value=m?.nickname||kakaoName().slice(0,20);
   $("j-insta").value=m?.instagram?"@"+m.instagram:"";
   jGenres=new Set(m?.genres||[]);renderJGenres();
@@ -940,11 +1121,14 @@ async function submitJoin(ev){
   if(bad){const f=$("joinForm").querySelector(".bad input,.consent .err:not([hidden])");f?.scrollIntoView({block:"center",behavior:reduced()?"auto":"smooth"});return}
   const b=$("joinSend");b.disabled=true;const label=b.textContent;b.textContent="저장 중…";
   let error=null;
-  try{await api("POST","/members/join",{body:{nickname:nick,instagram:insta||null,genres:[...jGenres]}})}catch(err){error=err}
+  // 가입 창의 규칙 확인 칸이 곧 동의다 — 동의를 먼저 저장하고 가입한다
+  if(!joinEdit&&S.termsOk===false){try{await agreeTerms()}catch(err){b.disabled=false;b.textContent=label;toast(termsErr(err));return}}
+  try{await writeApi("POST","/members/join",{body:{nickname:nick,instagram:insta||null,genres:[...jGenres]}})}catch(err){error=err}
   b.disabled=false;b.textContent=label;
   if(error){
     const m=error.message||"";
-    toast(/blocked/.test(m)?"이용이 제한된 계정이에요. 운영진에게 문의해 주세요":/invalid_instagram/.test(m)?"인스타그램 아이디를 확인해 주세요":/invalid_nickname/.test(m)?"닉네임을 확인해 주세요":"저장하지 못했어요. 다시 눌러 주세요");
+    if(m==="banned_word")joinErr("j-nick-err","j-nick-wrap","쓸 수 없는 표현이 들어 있어요. 다른 닉네임으로 바꿔 주세요.");
+    toast(ruleErr(m)?ruleErr(m):/blocked/.test(m)?"이용이 제한된 계정이에요. 운영진에게 문의해 주세요":/invalid_instagram/.test(m)?"인스타그램 아이디를 확인해 주세요":/invalid_nickname/.test(m)?"닉네임을 확인해 주세요":"저장하지 못했어요. 다시 눌러 주세요");
     return;
   }
   const first=!S.member;
@@ -957,7 +1141,7 @@ async function submitJoin(ev){
 /* me (S09) */
 function openMe(){
   if(!S.member){openJoin();return}
-  S.meTab=S.meTab||"up";S.leaving=false;renderMe();openSheet("meScrim");
+  S.meTab=S.meTab||"up";S.leaving=false;S.blocksOpen=false;renderMe();openSheet("meScrim");
 }
 function renderMe(){
   const m=S.member;if(!m){closeSheet("meScrim");return}
@@ -971,6 +1155,7 @@ function renderMe(){
     <div class="mylist">${list.length?list.map(e=>{const n=countOf(e.id)-1;return `<button type="button" class="dli" data-open="${esc(e.id)}"><div class="th" aria-hidden="true">${flyerHTML(e)}</div><div style="min-width:0"><div class="t">${esc(e.title)}</div><div class="m">${md(e.start)} ${wd(e.start)}${e.venue?" · "+esc(e.venue):""}</div><div class="attline">${n>0?`나 외 ${n}명`:"아직 나 혼자"}</div></div></button>`}).join("")
       :`<div class="crew-empty" style="border:0">${S.meTab==="past"?"다녀온 행사가 아직 없어요.":"아직 갈래요한 행사가 없어요. 이번 주 개미지옥 동선에서 골라 보세요."}</div>`}</div>
     <div class="melinks"><button type="button" class="pill kr" id="meEdit">프로필 수정</button><button type="button" class="pill kr" id="meLogout">로그아웃</button></div>
+    <button type="button" class="pill kr" id="meBlocks" aria-expanded="${S.blocksOpen}">차단한 사람${S.blocks?" "+S.blocks.length:""} ${S.blocksOpen?"접기":"보기"}</button>${blocksHTML()}
     ${S.leaving?`<div class="confirm">${LEAVE_TEXT}<div class="acts"><button type="button" class="pill danger kr" id="leaveYes">탈퇴하기</button><button type="button" class="pill kr" id="leaveNo">취소</button></div></div>`
       :`<div class="textlinks"><button type="button" id="meLeave">탈퇴하기</button></div>`}
   </div>`;
@@ -989,7 +1174,7 @@ function renderMembersAdmin(){
   const q=(S.memberQ||"").toLowerCase();
   const list=q?all.filter(m=>[m.nickname,m.kakao_name,m.instagram].join(" ").toLowerCase().includes(q)):all;
   const n=all.filter(m=>m.status==="member").length;
-  return `<div class="mlist"><div class="who" style="padding-top:12px">멤버 ${n}명${all.length>n?` · 차단 ${all.length-n}명`:""} · 카카오로 가입하면 바로 멤버가 돼요</div>
+  return `<div class="mlist"><div class="who" style="padding-top:12px">멤버 ${n}명${all.length>n?` · 차단 ${all.length-n}명`:""} · 가입하면 바로 멤버가 돼요</div>
     <label class="search"><input id="memberQ" type="search" placeholder="닉네임, 카카오 이름, 인스타 검색" value="${esc(S.memberQ||"")}" aria-label="멤버 검색"></label>
     ${list.map(m=>`<div class="mrow${m.status==="blocked"?" blocked":""}"><div class="prow">${avatar(m)}<span class="pn"><b>${esc(m.nickname)}${m.status==="blocked"?' <span class="badge-me" style="background:var(--danger)">차단</span>':""}</b><small>카카오: ${esc(m.kakao_name||"-")}${m.instagram?` · @${esc(m.instagram)}`:""} · ${m.created_at.slice(5,10).replace("-",".")} 가입</small></span></div>
       ${S.blocking===m.user_id?`<span class="acts"><button class="pill danger kr" data-block-yes="${esc(m.user_id)}">차단</button><button class="pill kr" data-block-no="1">취소</button></span>`
@@ -1007,8 +1192,11 @@ async function setBlocked(uid,blocked){
 
 /* member events */
 $("kakaoBtn").onclick=()=>startLogin();
-$("gateKakao").onclick=()=>{closeSheet("gateScrim");const after=S.gateMode==="add"?"add":null;if(S.user){if(after){try{sessionStorage.setItem(AFTER_KEY,after)}catch(_){}}openJoin()}else if(AUTH.length===1)socialLogin(AUTH[0],after)};
-$("gateLogins").addEventListener("click",e=>{const b=e.target.closest("[data-provider]");if(!b)return;closeSheet("gateScrim");const after=S.gateMode==="add"?"add":null;if(S.user){if(after){try{sessionStorage.setItem(AFTER_KEY,after)}catch(_){}}openJoin()}else socialLogin(b.dataset.provider,after)});
+$("gateLogins").addEventListener("click",e=>{
+  if(e.target.closest("[data-email-login]")){openEmailLogin(false,S.gateAfter);return}
+  const b=e.target.closest("[data-provider]");if(!b)return;closeSheet("gateScrim");const after=S.gateAfter;
+  if(S.user){if(after){try{sessionStorage.setItem(AFTER_KEY,after)}catch(_){}}openJoin()}else socialLogin(b.dataset.provider,after);
+});
 $("meBtn").onclick=()=>{if(!S.user){openGate(null,"login");return}openMe()};
 $("joinForm").addEventListener("submit",submitJoin);
 $("joinLater").onclick=()=>closeSheet("joinScrim");
@@ -1028,14 +1216,24 @@ $("meBody").addEventListener("click",async e=>{
   const t=e.target.closest("button");if(!t)return;
   if(t.dataset.metab){S.meTab=t.dataset.metab;renderMe()}
   else if(t.dataset.open){closeSheet("meScrim")}
+  else if(t.id==="meBlocks"){S.blocksOpen=!S.blocksOpen;if(S.blocksOpen)S.blocks=null;renderMe();if(S.blocksOpen)loadBlocks()}
+  else if(t.dataset.unblockUser){t.disabled=true;unblockUser(t.dataset.unblockUser)}
   else if(t.id==="meEdit")openJoin(true);
   else if(t.id==="meLogout"){await sb.auth.signOut();closeSheet("meScrim");toast("로그아웃했어요")}
   else if(t.id==="meLeave"){S.leaving=true;renderMe()}
   else if(t.id==="leaveNo"){S.leaving=false;renderMe()}
   else if(t.id==="leaveYes")leaveAccount(t,"meScrim");
 });
-["joinScrim","meScrim","peopleScrim","gateScrim"].forEach(id=>$(id).addEventListener("click",e=>{if(e.target===$(id)||e.target.closest("[data-close]"))closeSheet(id)}));
-$("peopleBody").addEventListener("click",e=>{if(e.target.closest("[data-open]"))closeSheet("peopleScrim")});
+["joinScrim","meScrim","peopleScrim","gateScrim","reportScrim"].forEach(id=>$(id).addEventListener("click",e=>{if(e.target===$(id)||e.target.closest("[data-close]"))closeSheet(id)}));
+$("peopleBody").addEventListener("click",e=>{
+  if(e.target.closest("[data-open]")){closeSheet("peopleScrim");return}
+  const t=e.target.closest("button");if(!t)return;const d=t.dataset;
+  if(d.pmenu){S.peopleMenu=S.peopleMenu===d.pmenu?null:d.pmenu;S.peopleBlocking=false;renderPeople()}
+  else if(d.pblock){S.peopleBlocking=true;renderPeople()}
+  else if(d.pblockNo){S.peopleBlocking=false;renderPeople()}
+  else if(d.pblockYes){t.disabled=true;blockUser(d.pblockYes)}
+  else if(d.preport){const a=attendeesOf(peopleFor).find(a=>a.user_id===d.preport);if(a)openReport("member",a.user_id,a.m.nickname)}
+});
 
 /* OAuth 에러로 돌아온 경우 */
 (function oauthError(){

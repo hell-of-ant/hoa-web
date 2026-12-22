@@ -64,24 +64,45 @@ async function call(method, path, body) {
   return j;
 }
 const enc = encodeURIComponent;
+/* 이용 규칙 동의: 동의 전(terms_ok:false)이거나 서버가 terms_required 를 주면 창을 띄우고, 동의하면 하던 요청을 이어서 보낸다.
+   terms_ok 를 모르는(값이 없는) 서버에서는 띄우지 않는다 */
+let termsOk, termsDone = null;
+function askTerms() {
+  const m = $('modal');
+  m.innerHTML = `<div class="note p-cream" role="document" style="padding-top:20px"><p><b>이용 규칙에 동의해 주세요</b></p>
+    <p style="margin-top:8px">욕설·괴롭힘, 혐오·차별, 성적인 글, 사칭과 광고는 쓸 수 없어요. 어기면 글이 지워지거나 이용이 제한될 수 있어요.</p>
+    <p style="margin-top:8px"><a href="/events/terms.html" target="_blank" rel="noopener" style="color:inherit">이용 규칙 전체 보기</a></p>
+    <div class="stack" style="margin-top:14px"><button type="button" class="btn" data-act="terms-ok">동의하고 계속하기</button><button type="button" class="btn ghost" data-act="close">나중에 할게요</button></div></div>`;
+  m.hidden = false; m.querySelector('[data-act=terms-ok]').focus();
+  return new Promise((r) => { termsDone = r; });
+}
+function closeModal(ok) { $('modal').hidden = true; const r = termsDone; termsDone = null; if (r) r(ok === true); }
+async function write(method, path, body) {
+  if (termsOk === false && !(await askTerms())) throw { message: 'terms_cancelled' };
+  try { return await call(method, path, body); } catch (e) {
+    if (e.message !== 'terms_required') throw e;
+    if (!(await askTerms())) throw { message: 'terms_cancelled' };
+    return call(method, path, body);
+  }
+}
 // 서버는 주인 id 를 주지 않고 mine 만 준다 → 내 것이면 owner_id 에 내 id 를 넣어 베타와 같은 모양으로
 const asPaper = (d) => (d ? { id: d.id, title: d.title, bg: d.bg, owner_id: d.mine ? myId : null, owner_nick: d.owner_nick || '' } : null);
 const api = {
   async session() { const { data } = await sb.auth.getSession(); const u = data.session ? data.session.user : null; myId = u ? u.id : null; return u; },
-  async member() { const me = await call('GET', '/me'); return me && me.member ? { nickname: me.member.nickname } : null; },
+  async member() { const me = await call('GET', '/me'); termsOk = me ? me.terms_ok : undefined; return me && me.member ? { nickname: me.member.nickname } : null; },
   async myPaper() { const r = await call('GET', '/rp/mine'); return asPaper(r && r.paper); },
   async paper(id) {
     try { return asPaper(await call('GET', '/rp/papers/' + enc(id))); }
     catch (e) { if (e && (e.status === 404 || e.status === 400)) return null; throw e; } // 없는·잘못된 링크 → '찾을 수 없어요'
   },
-  async create(uid, title, bg) { const r = await call('POST', '/rp/papers', { title, bg }); return r.id; }, // 운영은 만든 사람 닉네임을 회원 닉네임에서 붙임(따로 저장 안 함)
+  async create(uid, title, bg) { const r = await write('POST', '/rp/papers', { title, bg }); return r.id; }, // 운영은 만든 사람 닉네임을 회원 닉네임에서 붙임(따로 저장 안 함)
   async setOwnerNick() {}, // 위와 같은 이유로 할 일 없음
   async list(offset) { return (await call('GET', '/rp/list?offset=' + (offset || 0))) || []; },
   async random(exclude) { const r = await call('GET', '/rp/random' + (exclude ? '?exclude=' + enc(exclude) : '')); return (r && r.id) || null; },
-  async setBg(id, bg) { await call('PUT', '/rp/papers/' + enc(id) + '/bg', { bg }); },
+  async setBg(id, bg) { await write('PUT', '/rp/papers/' + enc(id) + '/bg', { bg }); },
   async board(id) { return (await call('GET', '/rp/papers/' + enc(id) + '/board')) || []; },
   async open(id) { return (await call('GET', '/rp/papers/' + enc(id) + '/open')) || []; },
-  async add(n) { return call('POST', '/rp/papers/' + enc(n.paper) + '/notes', { nick: n.nick, deco: n.deco, color: n.color, style: n.style, body: n.body, page: n.page, slot: n.slot }); },
+  async add(n) { return write('POST', '/rp/papers/' + enc(n.paper) + '/notes', { nick: n.nick, deco: n.deco, color: n.color, style: n.style, body: n.body, page: n.page, slot: n.slot }); },
   async hide(noteId) { await call('POST', '/rp/notes/' + enc(noteId) + '/hide'); },
   async login() { const { error } = APP_AUTH ? await APP_AUTH.login('kakao') : await sb.auth.signInWithOAuth({ provider: 'kakao', options: { redirectTo: location.origin + location.pathname + location.search } }); if (error) throw error; }
 };
@@ -95,11 +116,15 @@ const ss = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { retu
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2600); }
 function errMsg(e) {
   const m = String((e && (e.message || e.details)) || e);
+  if (m === 'banned_word') return '쓸 수 없는 표현이 들어 있어요. 다른 말로 바꿔 주세요';
+  if (m === 'terms_cancelled' || m === 'terms_required') return '이용 규칙에 동의하면 이어서 할 수 있어요';
+  if (m === 'bad_version') return '이용 규칙이 새로 바뀌었어요. 화면을 새로고침해 주세요';
+  if (m === 'blocked') return '이용이 제한된 계정이에요. 운영진에게 문의해 주세요';
   if (/limit_\d/.test(m)) return '한 롤링페이퍼에는 쪽지를 ' + NOTE_LIMIT + '개까지 남길 수 있어요';
   if (/ended/.test(m)) return '크리스마스 롤링페이퍼가 끝났어요';
   if (/own_paper/.test(m)) return '내 롤링페이퍼에는 쪽지를 남길 수 없어요';
   if (/closed/.test(m)) return '12월 31일로 마감됐어요';
-  if (/login_required|JWT/.test(m)) return '카카오 로그인 후 다시 시도해 주세요';
+  if (/login_required|JWT/.test(m)) return '로그인 후 다시 시도해 주세요';
   if (/duplicate|unique/.test(m)) return '이미 롤링페이퍼를 만들었어요';
   return '잠시 후 다시 시도해 주세요';
 }
@@ -381,7 +406,8 @@ async function onClick(e) {
     else if (act === 'save-one') { const n = (st.opened || []).find((x) => x.id === t.dataset.id); if (n) await saveImages([n]); }
     else if (act === 'random') await goRandom(t);
     else if (act === 'more') { t.disabled = true; await loadList(true); render(); }
-    else if (act === 'close') $('modal').hidden = true;
+    else if (act === 'terms-ok') { t.disabled = true; await call('POST', '/me/terms', { version: CFG.termsVersion }); termsOk = true; closeModal(true); }
+    else if (act === 'close') closeModal();
     else if (act === 'hide') { await api.hide(t.dataset.id); $('modal').hidden = true; st.notes = st.notes.filter((n) => n.id !== t.dataset.id); st.opened = (st.opened || []).filter((n) => n.id !== t.dataset.id); render(); toast('쪽지를 숨겼어요'); }
   } catch (err) { t.disabled = false; toast(errMsg(err)); }
 }
@@ -539,9 +565,9 @@ async function boot() {
   document.addEventListener('click', onClick);
   document.addEventListener('input', onInput);
   window.addEventListener('popstate', () => location.reload());
-  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('sheet').hidden) closeSheet(); else if (!$('modal').hidden) $('modal').hidden = true; });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('sheet').hidden) closeSheet(); else if (!$('modal').hidden) closeModal(); });
   $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
-  $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('modal').hidden = true; });
+  $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
   if (isEnded()) { st.view = 'ended'; render(); return; }
   try {
     st.user = await api.session();
