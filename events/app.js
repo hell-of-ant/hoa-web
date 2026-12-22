@@ -33,7 +33,9 @@ const S={events:new Map(),pending:[],q:"",date:"upcoming",pick:"",genres:new Set
 
 const CFG=window.HOA_CONFIG||{};
 // 로그인(카카오·이메일)만 Supabase Auth 로. 데이터는 모두 백엔드(CFG.apiBase)로 — 화면은 DB 를 직접 부르지 않는다
-const sb=(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase)?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey):null;
+// 앱(iOS·안드로이드) 묶음에만 있는 로그인 모듈. 웹에서는 null 이라 아래 갈래를 타지 않는다
+const APP_AUTH=window.HOA_APP_AUTH||null;
+const sb=(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase)?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,APP_AUTH?.clientOptions):null;
 const API=(CFG.apiBase||"").replace(/\/+$/,"");
 /* 백엔드 호출. auth=true 면 로그인 토큰을 붙인다(없으면 붙이지 않음). 실패하면 {message:오류 이름, status} 를 던진다 */
 async function api(method,path,{body,auth=true,raw,type}={}){
@@ -785,7 +787,7 @@ async function socialLogin(provider,after){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
   if(!PROVIDERS[provider])provider=AUTH[0];
   try{after?sessionStorage.setItem(AFTER_KEY,after):sessionStorage.removeItem(AFTER_KEY)}catch(_){}
-  const {error}=await sb.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname+location.search}});
+  const {error}=APP_AUTH?await APP_AUTH.login(provider):await sb.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname+location.search}});
   if(error)toast(`${PROVIDERS[provider].label} 로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요`);
 }
 /* 로그인 시작: 로그인 종류가 하나면 바로, 여럿이면 고르는 창 */
@@ -1039,5 +1041,6 @@ if(!API){
   // 로그인은 Supabase Auth. 못 불러와도 일정 보기는 된다
   // supabase-js: don't await other calls inside this callback; defer instead
   if(sb)sb.auth.onAuthStateChange((_evt,session)=>{setTimeout(()=>refreshAuth(session),0)});
+  if(sb&&APP_AUTH)APP_AUTH.init({sb,toast});
 }
 })();

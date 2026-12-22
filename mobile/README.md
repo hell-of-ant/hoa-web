@@ -4,6 +4,7 @@
 
 - `capacitor.config.json` — 앱 ID·이름·묶을 폴더(`www`)
 - `scripts/copy-web.mjs` — `../events` 를 `www/` 로 복사(앱 첫 화면 `www/index.html`, 공유 링크용 `siteOrigin` 추가). 웹 파일은 고치지 않습니다
+- `web/app-auth.js` — 앱 전용 로그인. `copy:web` 이 앱 묶음에만 넣습니다
 - `ios/` — Xcode 프로젝트(Swift Package Manager, `pod install` 필요 없음)
 - `android/` — Gradle 프로젝트
 - `www/`·`node_modules/`·`ios/App/App/public`·`android/app/src/main/assets/public` 은 만들어지는 파일이라 저장소에 없습니다
@@ -74,5 +75,6 @@ jarsigner -verify app/build/outputs/bundle/release/app-release.aab   # 서명됐
 ## 알아 둘 것
 
 - API 는 `../events/config.js` 의 `apiBase`(절대 주소)를 그대로 부릅니다. 백엔드가 앱 출처(`capacitor://localhost`, `https://localhost`)를 허용해야 앱에서 데이터가 보입니다
-- 로그인(카카오)은 아직 앱에서 되지 않습니다 — 시스템 브라우저로 열고 앱으로 돌아오는 처리(딥링크)가 따로 필요합니다
+- 소셜 로그인은 시스템 브라우저로 열고 `com.hellofant.app://auth/callback` 으로 앱에 돌아옵니다(PKCE). 이 주소가 Supabase → Authentication → URL Configuration → Redirect URLs 에 있어야 합니다. 없으면 로그인 뒤 웹 사이트로 갑니다
+- 돌아오는 주소는 `web/app-auth.js`, `AndroidManifest.xml`·`strings.xml`, `Info.plist` 에 같은 값으로 들어 있습니다. `npm test` 가 서로 맞는지 봅니다
 - 서명 키(.jks·.p8 등)·`local.properties`·`google-services.json` 은 저장소에 넣지 않습니다(공개 저장소)

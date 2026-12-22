@@ -3,7 +3,9 @@
 'use strict';
 const P = window.PX;
 const CFG = window.HOA_CONFIG || {};
-const sb = (CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase) ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey) : null;
+// 앱(iOS·안드로이드) 묶음에만 있는 로그인 모듈. 웹에서는 null
+const APP_AUTH = window.HOA_APP_AUTH || null;
+const sb = (CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase) ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, APP_AUTH ? APP_AUTH.clientOptions : undefined) : null;
 const OPEN_AT = Date.parse('2026-12-25T00:00:00+09:00');
 const CLOSE_AT = Date.parse('2027-01-01T00:00:00+09:00');
 const END_AT = Date.parse('2027-01-07T00:00:00+09:00'); // 이 시각부터 롤링페이퍼가 완전히 닫힘 (서버도 막음, 운영과 같음)
@@ -81,7 +83,7 @@ const api = {
   async open(id) { return (await call('GET', '/rp/papers/' + enc(id) + '/open')) || []; },
   async add(n) { return call('POST', '/rp/papers/' + enc(n.paper) + '/notes', { nick: n.nick, deco: n.deco, color: n.color, style: n.style, body: n.body, page: n.page, slot: n.slot }); },
   async hide(noteId) { await call('POST', '/rp/notes/' + enc(noteId) + '/hide'); },
-  async login() { const { error } = await sb.auth.signInWithOAuth({ provider: 'kakao', options: { redirectTo: location.origin + location.pathname + location.search } }); if (error) throw error; }
+  async login() { const { error } = APP_AUTH ? await APP_AUTH.login('kakao') : await sb.auth.signInWithOAuth({ provider: 'kakao', options: { redirectTo: location.origin + location.pathname + location.search } }); if (error) throw error; }
 };
 
 /* ── 상태 ── */
@@ -533,6 +535,7 @@ async function copyLink() {
 
 async function boot() {
   if (!sb) { render(); return; }
+  if (APP_AUTH) APP_AUTH.init({ sb, toast });
   document.addEventListener('click', onClick);
   document.addEventListener('input', onInput);
   window.addEventListener('popstate', () => location.reload());
