@@ -486,7 +486,7 @@ function openEmailLogin(admin,after){
   $("loginTitle").textContent=admin?"ADMIN LOGIN":"EMAIL LOGIN";
   $("l-msg").textContent=admin?"운영진 계정의 이메일과 비밀번호를 입력해 주세요.":`이메일 계정을 받은 분만 쓸 수 있어요. 처음이라면 ${LOGIN_WITH} 시작해 주세요.`;
   $("l-msg").classList.remove("bad");$("l-email").value="";$("l-pw").value="";
-  closeSheet("gateScrim");openSheet("loginScrim");setTimeout(()=>$("l-email").focus(),30);
+  closeSheet("gateScrim");openSheet("loginScrim");setTimeout(()=>{if(document.activeElement!==$("l-pw"))$("l-email").focus()},30); // 이미 비밀번호를 쓰는 중이면 커서를 뺏지 않는다
 }
 
 $("detailScrim").addEventListener("click",async e=>{
