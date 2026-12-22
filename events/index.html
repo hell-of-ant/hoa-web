@@ -1181,8 +1181,9 @@ html{scrollbar-color:var(--line-2) var(--bg)}
       </ul></details>
       <span class="err" id="j-consent-err" hidden>두 항목을 확인해 주세요.</span>
     </div>
-    <p class="note">같이 가는 행사에는 닉네임과 카카오 프로필 사진이 멤버에게만 보여요. <a href="https://hell-of-ant.com/events/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+    <p class="note">닉네임·프로필 사진·인스타그램·장르는 같이 가는 행사에서 로그인한 멤버에게 보여요. 롤링페이퍼를 만들면 닉네임은 누구나 볼 수 있어요. <a href="https://hell-of-ant.com/events/privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
     <div class="foot"><button type="button" class="pill kr" id="joinLater">나중에 할게요</button><button type="submit" class="pill solid kr" id="joinSend">멤버로 시작하기</button></div>
+    <div id="joinAccount"></div>
   </form>
 </div>
 
@@ -1233,7 +1234,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 <script defer src="/_vercel/insights/script.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="config.js?v=28"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 <script>
 /* 상단바: 아래로 스크롤하면 숨기고, 위로 올리면 다시 보여줌 */
 (function hideBar(){

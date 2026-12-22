@@ -912,8 +912,21 @@ function openJoin(edit){
   $("j-nick-wrap").classList.remove("bad");$("j-insta-wrap").classList.remove("bad");
   $("joinLater").textContent=edit?"취소":"나중에 할게요";
   $("joinSend").textContent=edit?"저장":"멤버로 시작하기";
+  S.leaving=false;renderJoinAccount();
   closeSheet("meScrim");closeSheet("gateScrim");openSheet("joinScrim");
   setTimeout(()=>$("j-nick").focus(),30);
+}
+/* 가입하지 않은 로그인 계정도 여기서 로그아웃·삭제할 수 있게(내 정보 창은 멤버만 열린다) */
+function renderJoinAccount(){
+  const el=$("joinAccount");el.hidden=joinEdit;if(joinEdit)return;
+  el.innerHTML=S.leaving?`<div class="confirm">${LEAVE_TEXT}<div class="acts"><button type="button" class="pill danger kr" data-leave="yes">계정 삭제하기</button><button type="button" class="pill kr" data-leave="no">취소</button></div></div>`
+    :`<div class="textlinks"><button type="button" data-leave="logout">로그아웃</button><button type="button" data-leave="ask">계정 삭제하기</button></div>`;
+}
+const LEAVE_TEXT="로그인 계정과 프로필, 갈래요, 수정 요청, 내가 만든 롤링페이퍼(받은 쪽지 포함)와 남긴 쪽지가 바로 지워지고 되돌릴 수 없어요.";
+async function leaveAccount(btn,scrim){
+  btn.disabled=true;
+  try{await api("DELETE","/me")}catch(_){btn.disabled=false;toast("탈퇴하지 못했어요. 운영진에게 문의해 주세요");return}
+  await sb.auth.signOut();closeSheet(scrim);toast("탈퇴했어요. 그동안 고마웠어요");
 }
 function renderJGenres(){$("j-genres").innerHTML=GENRES.filter(g=>g!=="ETC").map(g=>`<button type="button" class="tag${hl(g)}" data-jg="${esc(g)}" aria-pressed="${jGenres.has(g)}">${esc(g)}</button>`).join("")}
 function joinErr(id,wrap,msg){const el=$(id);el.textContent=msg;el.hidden=!msg;if(wrap)$(wrap).classList.toggle("bad",!!msg)}
@@ -958,7 +971,7 @@ function renderMe(){
     <div class="mylist">${list.length?list.map(e=>{const n=countOf(e.id)-1;return `<button type="button" class="dli" data-open="${esc(e.id)}"><div class="th" aria-hidden="true">${flyerHTML(e)}</div><div style="min-width:0"><div class="t">${esc(e.title)}</div><div class="m">${md(e.start)} ${wd(e.start)}${e.venue?" · "+esc(e.venue):""}</div><div class="attline">${n>0?`나 외 ${n}명`:"아직 나 혼자"}</div></div></button>`}).join("")
       :`<div class="crew-empty" style="border:0">${S.meTab==="past"?"다녀온 행사가 아직 없어요.":"아직 갈래요한 행사가 없어요. 이번 주 개미지옥 동선에서 골라 보세요."}</div>`}</div>
     <div class="melinks"><button type="button" class="pill kr" id="meEdit">프로필 수정</button><button type="button" class="pill kr" id="meLogout">로그아웃</button></div>
-    ${S.leaving?`<div class="confirm">탈퇴하면 프로필과 갈래요 기록이 바로 지워지고 되돌릴 수 없어요.<div class="acts"><button type="button" class="pill danger kr" id="leaveYes">탈퇴하기</button><button type="button" class="pill kr" id="leaveNo">취소</button></div></div>`
+    ${S.leaving?`<div class="confirm">${LEAVE_TEXT}<div class="acts"><button type="button" class="pill danger kr" id="leaveYes">탈퇴하기</button><button type="button" class="pill kr" id="leaveNo">취소</button></div></div>`
       :`<div class="textlinks"><button type="button" id="meLeave">탈퇴하기</button></div>`}
   </div>`;
 }
@@ -999,6 +1012,12 @@ $("gateLogins").addEventListener("click",e=>{const b=e.target.closest("[data-pro
 $("meBtn").onclick=()=>{if(!S.user){openGate(null,"login");return}openMe()};
 $("joinForm").addEventListener("submit",submitJoin);
 $("joinLater").onclick=()=>closeSheet("joinScrim");
+$("joinAccount").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-leave]");if(!b)return;const a=b.dataset.leave;
+  if(a==="logout"){await sb.auth.signOut();closeSheet("joinScrim");toast("로그아웃했어요")}
+  else if(a==="yes")leaveAccount(b,"joinScrim");
+  else{S.leaving=a==="ask";renderJoinAccount()}
+});
 $("j-genres").addEventListener("click",e=>{const b=e.target.closest("[data-jg]");if(!b)return;const g=b.dataset.jg;jGenres.has(g)?jGenres.delete(g):jGenres.add(g);renderJGenres()});
 $("j-nick").addEventListener("input",()=>{if(!$("j-nick-err").hidden&&$("j-nick").value.trim())joinErr("j-nick-err","j-nick-wrap","")});
 $("j-insta").addEventListener("input",()=>{if(!$("j-insta-err").hidden)joinErr("j-insta-err","j-insta-wrap","")});
@@ -1013,8 +1032,7 @@ $("meBody").addEventListener("click",async e=>{
   else if(t.id==="meLogout"){await sb.auth.signOut();closeSheet("meScrim");toast("로그아웃했어요")}
   else if(t.id==="meLeave"){S.leaving=true;renderMe()}
   else if(t.id==="leaveNo"){S.leaving=false;renderMe()}
-  else if(t.id==="leaveYes"){t.disabled=true;let failed=false;try{await api("DELETE","/me")}catch(_){failed=true}if(failed){t.disabled=false;toast("탈퇴하지 못했어요. 운영진에게 문의해 주세요");return}
-    await sb.auth.signOut();closeSheet("meScrim");toast("탈퇴했어요. 그동안 고마웠어요")}
+  else if(t.id==="leaveYes")leaveAccount(t,"meScrim");
 });
 ["joinScrim","meScrim","peopleScrim","gateScrim"].forEach(id=>$(id).addEventListener("click",e=>{if(e.target===$(id)||e.target.closest("[data-close]"))closeSheet(id)}));
 $("peopleBody").addEventListener("click",e=>{if(e.target.closest("[data-open]"))closeSheet("peopleScrim")});
