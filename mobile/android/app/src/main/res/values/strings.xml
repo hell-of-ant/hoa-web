@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HELL OF ANT</string>
+    <string name="title_activity_main">HELL OF ANT</string>
+    <string name="package_name">com.hellofant.app</string>
+    <string name="custom_url_scheme">com.hellofant.app</string>
+</resources>

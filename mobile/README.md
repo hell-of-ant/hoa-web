@@ -1,0 +1,55 @@
+# HELL OF ANT 앱 (iOS · 안드로이드)
+
+웹 화면(`../events/`)을 앱 안에 묶어 내는 Capacitor 8 껍데기입니다. 화면 코드는 웹과 같고, 이 폴더에는 앱 설정과 iOS·안드로이드 프로젝트만 있습니다.
+
+- `capacitor.config.json` — 앱 ID·이름·묶을 폴더(`www`)
+- `scripts/copy-web.mjs` — `../events` 를 `www/` 로 복사(앱 첫 화면 `www/index.html`, 공유 링크용 `siteOrigin` 추가). 웹 파일은 고치지 않습니다
+- `ios/` — Xcode 프로젝트(Swift Package Manager, `pod install` 필요 없음)
+- `android/` — Gradle 프로젝트
+- `www/`·`node_modules/`·`ios/App/App/public`·`android/app/src/main/assets/public` 은 만들어지는 파일이라 저장소에 없습니다
+
+> 화면을 고친 뒤에는 꼭 `npm run sync:ios` / `npm run sync:android` 를 다시 돌리세요. 빼먹으면 옛 화면이 앱에 들어갑니다.
+
+## 맥에서 처음 받아 빌드하기
+
+준비: Node.js 22 이상(Capacitor 8 CLI 요구), git
+
+```sh
+git clone https://github.com/hell-of-ant/hoa-web.git
+cd hoa-web/mobile
+npm ci
+```
+
+### iOS
+
+준비: Xcode(App Store 가 요구하는 최신 판)
+
+```sh
+npm run sync:ios              # 화면 복사 + npx cap sync ios
+open ios/App/App.xcodeproj    # Xcode 로 열기
+```
+
+Xcode 에서 App 타깃 → Signing & Capabilities → Team 고르기 → 시뮬레이터 실행. 올릴 때는 Product → Archive → TestFlight.
+
+### 안드로이드
+
+준비: JDK 21, Android SDK(명령줄 도구면 충분 — platform 36, build-tools 36)
+
+```sh
+brew install --cask temurin@21 android-commandlinetools android-platform-tools   # 처음 한 번
+export ANDROID_HOME="$(brew --prefix)/share/android-commandlinetools"
+yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+npm run sync:android          # 화면 복사 + npx cap sync android
+cd android
+echo "sdk.dir=$ANDROID_HOME" > local.properties   # 저장소에 넣지 않는 파일
+./gradlew assembleDebug       # 결과: app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk   # USB 디버깅 켠 폰에 설치
+```
+
+## 알아 둘 것
+
+- API 는 `../events/config.js` 의 `apiBase`(절대 주소)를 그대로 부릅니다. 백엔드가 앱 출처(`capacitor://localhost`, `https://localhost`)를 허용해야 앱에서 데이터가 보입니다
+- 로그인(카카오)은 아직 앱에서 되지 않습니다 — 시스템 브라우저로 열고 앱으로 돌아오는 처리(딥링크)가 따로 필요합니다
+- 서명 키(.jks·.p8 등)·`local.properties`·`google-services.json` 은 저장소에 넣지 않습니다(공개 저장소)

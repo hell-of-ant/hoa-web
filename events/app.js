@@ -295,7 +295,10 @@ function renderDetail(){
 /* ---------- deep link & share ---------- */
 const eventUrl=id=>`${location.origin}${location.pathname}?e=${encodeURIComponent(id)}`;
 // 공유용 주소: /events/s/<ID> 는 서버에서 이벤트 포스터·제목을 미리보기(메타태그)로 붙여줘요. 로컬 파일로 열었을 땐 일반 주소를 써요.
-const shareUrl=id=>location.protocol.startsWith("http")?`${location.origin}/events/s/${encodeURIComponent(id)}`:eventUrl(id);
+// 앱(Capacitor)은 출처가 capacitor://localhost·https://localhost 라 공유 주소를 웹 사이트 주소로 만든다.
+// CFG.siteOrigin 은 앱 묶음의 config.js 에만 붙는다(mobile/scripts/copy-web.mjs). 웹 config.js 에는 없어 예전 그대로.
+const SITE=typeof CFG.siteOrigin==="string"&&/^https:\/\/[^/]+$/i.test(CFG.siteOrigin.trim())?CFG.siteOrigin.trim():"";
+const shareUrl=id=>SITE?`${SITE}/events/s/${encodeURIComponent(id)}`:location.protocol.startsWith("http")?`${location.origin}/events/s/${encodeURIComponent(id)}`:eventUrl(id);
 function setUrl(id){try{history.replaceState(null,"",id?eventUrl(id):location.pathname)}catch(_){}}
 function openDetail(id){S.open=id;S.confirm=false;$("detailScrim").hidden=false;renderDetail();if(S.events.has(id))setUrl(id)}
 function closeDetail(){S.open=null;S.confirm=false;$("detailScrim").hidden=true;setUrl(null)}
@@ -320,7 +323,7 @@ function loadKakao(){
   });
   return kakaoReady;
 }
-function absUrl(u){try{return new URL(u,location.href).href}catch(_){return ""}}
+function absUrl(u){try{return new URL(u,SITE?SITE+"/events/":location.href).href}catch(_){return ""}}
 function shareImage(e){return e.flyer?e.flyer:(DEFAULT_POSTER?absUrl(DEFAULT_POSTER):"")}
 function shareText(e){return `${md(e.start)} ${wd(e.start)}${e.time?" "+e.time:""}${e.venue?" · "+e.venue:""}`}
 let shareEvent=null;

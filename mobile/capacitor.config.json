@@ -1,0 +1,12 @@
+{
+  "appId": "com.hellofant.app",
+  "appName": "HELL OF ANT",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b0b0c"
+  },
+  "android": {
+    "backgroundColor": "#0b0b0c"
+  }
+}

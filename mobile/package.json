@@ -1,0 +1,20 @@
+{
+  "name": "hoa-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "HELL OF ANT 앱(iOS·안드로이드) — 웹 화면(../events)을 앱에 묶는 Capacitor 껍데기",
+  "scripts": {
+    "copy:web": "node scripts/copy-web.mjs",
+    "sync:ios": "npm run copy:web && npx cap sync ios",
+    "sync:android": "npm run copy:web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.5.3",
+    "@capacitor/core": "8.5.3",
+    "@capacitor/ios": "8.5.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3"
+  }
+}

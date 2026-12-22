@@ -101,9 +101,12 @@ function errMsg(e) {
   if (/duplicate|unique/.test(m)) return '이미 롤링페이퍼를 만들었어요';
   return '잠시 후 다시 시도해 주세요';
 }
-const paperUrl = (id) => location.origin + location.pathname + '?p=' + encodeURIComponent(id);
+// 앱(Capacitor)은 출처가 capacitor://localhost·https://localhost 라 공유 주소를 웹 사이트 주소로 만든다.
+// CFG.siteOrigin 은 앱 묶음의 config.js 에만 붙는다(mobile/scripts/copy-web.mjs). 웹 config.js 에는 없어 예전 그대로.
+const SITE = typeof CFG.siteOrigin === 'string' && /^https:\/\/[^/]+$/i.test(CFG.siteOrigin.trim()) ? CFG.siteOrigin.trim() : '';
+const paperUrl = (id) => (SITE ? SITE + '/events/rp.html' : location.origin + location.pathname) + '?p=' + encodeURIComponent(id);
 // 링크 복사·다른 앱 공유용: 붙여 넣으면 미리보기에 롤링페이퍼 제목이 나오는 공유 주소(열면 곧바로 위 주소로 이동)
-const shareUrl = (id) => location.origin + '/events/rp/s/' + encodeURIComponent(id);
+const shareUrl = (id) => (SITE || location.origin) + '/events/rp/s/' + encodeURIComponent(id);
 
 /* ── 장면 그리기 ── */
 function sceneHTML(bgId, items) {
