@@ -42,3 +42,8 @@ test('아이폰 전용이고 필요한 문구·권한만 있다', () => {
   assert.match(plist, /ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/)
   assert.deepEqual(read('android/app/src/main/AndroidManifest.xml').match(/uses-permission android:name="[^"]+"/g), ['uses-permission android:name="android.permission.INTERNET"'])
 })
+
+test('작은 창은 아래 안전 영역만큼 띄운다', () => {
+  const rule = read('../events/index.html').match(/@media \(max-width:480px\)\{([^{}]+)\{padding-bottom:calc\(22px \+ env\(safe-area-inset-bottom,0px\)\)\}\}/)
+  assert.ok(rule); for (const c of ['gate', 'login', 'share', 'done']) assert.ok(rule[1].includes('.sheet.' + c), c)
+})

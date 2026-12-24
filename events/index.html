@@ -1266,6 +1266,8 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 .rules{margin:0;padding-left:18px;display:grid;gap:5px;font-size:13.5px}
 #termsScrim a,.consent .chk a{color:var(--violet-2);text-decoration:underline;text-underline-offset:3px}
 @media (max-width:480px){.rtabs{padding-inline:8px;gap:0}.rtabs button{padding-inline:8px;white-space:nowrap}.field textarea{font-size:16px}}
+/* 아래에 붙는 작은 창: 마지막 단추가 휴대폰 아래쪽 막대(홈 막대·내비게이션 단추)에 가리지 않게 */
+@media (max-width:480px){.sheet.gate,.sheet.login,.sheet.share,.sheet.done{padding-bottom:calc(22px + env(safe-area-inset-bottom,0px))}}
 </style>
 
 <style>
