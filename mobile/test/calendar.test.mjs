@@ -24,6 +24,7 @@ class El {
   removeAttribute() {} focus() {} scrollIntoView() {} select() {}
 }
 
+const SCRIMS = [...html.matchAll(/class="scrim" id="(\w+)"/g)].map((m) => m[1])
 const EVENT = { id: 'e1', status: 'approved', title: '예시 행사', start_date: '2999-01-01', genres: [] }
 const member = (nickname) => ({ nickname, status: 'member', genres: [], instagram: null, avatar_url: null })
 const user = (id, name = id) => ({ id, app_metadata: { provider: 'kakao' }, user_metadata: { name }, identities: [] })
@@ -32,7 +33,8 @@ const user = (id, name = id) => ({ id, app_metadata: { provider: 'kakao' }, user
 async function open(answer = {}) {
   const els = new Map(), $ = (id) => { if (!els.has(id)) els.set(id, new El(id)); return els.get(id) }
   const doc = new El(), win = new El(), s = { $, calls: [], doc, win, session: null }
-  Object.assign(doc, { getElementById: $, createElement: () => new El(), body: new El(), head: new El(), hidden: false })
+  Object.assign(doc, { getElementById: $, createElement: () => new El(), body: new El(), head: new El(), hidden: false,
+    querySelector: (q) => (q.startsWith('.scrim:not([hidden])') ? SCRIMS.map($).find((e) => !e.hidden && !q.includes(`:not(#${e.id})`)) ?? null : new El()) })
   const base = { 'GET /events': () => [200, [EVENT]], 'GET /events/counts': () => [200, []], 'GET /attendance': () => [200, []], 'GET /me/edit-requests': () => [200, []], 'GET /me': (id) => [200, { id, is_admin: false, member: member(id), terms_ok: true }] }
   s.answer = { ...base, ...answer }
   const fetch = async (url, o) => {
@@ -98,4 +100,40 @@ test('행사 목록을 못 받았으면 화면으로 돌아올 때 다시 받는
   const s = await open({ 'GET /events': () => null }); assert.equal(s.$('status').hidden, false); s.answer['GET /events'] = () => [200, [EVENT]]
   await s.doc.fire('visibilitychange'); await wait(); assert.match(s.$('grid').innerHTML, /예시 행사/); assert.equal(s.$('status').hidden, true)
   const n = s.calls.length; await s.doc.fire('visibilitychange'); await wait(); assert.equal(s.calls.length, n)
+})
+test('열린 창이 있으면 가입 창을 띄우지 않고, 다 닫으면 한 번 띄운다', async () => {
+  const s = await open({ 'GET /me': () => [502, {}] }), close = () => s.$('detailScrim').fire('click', { target: { closest: (q) => (q === '#closeDetail' ? {} : null) } }); await s.login(user('a')); await s.openEvent(); Object.assign(s.answer, newcomer)
+  await s.login(user('a')); assert.ok(!s.shown('joinScrim')); await close(); await wait(); assert.ok(s.shown('joinScrim'))
+  s.$('joinLater').onclick(); await s.openEvent(); await close(); await wait(); assert.ok(!s.shown('joinScrim'))
+})
+test('내 정보를 다시 묻는 사이 로그아웃하면 하던 일을 잇지 않는다', async () => {
+  const s = await open({ 'GET /me': () => [502, {}] }); await s.login(user('a')); let late; s.answer['GET /me'] = (id) => [200, { id, member: member('개미'), terms_ok: true }]
+  s.answer['GET /attendance'] = () => new Promise((r) => { late = () => r([200, []]) }); await s.openEvent(); await s.detail('attendBtn'); await wait(); await s.login(null); late(); await wait()
+  assert.ok(!s.shown('gateScrim')); assert.ok(!s.calls.some((c) => c.key === 'PUT /events/e1/attend'))
+})
+test('규칙 동의가 401 이면 다시 로그인하라고 알린다', async () => {
+  const s = await open({ 'GET /me': (id) => [200, { id, member: member('개미'), terms_ok: false }], 'POST /me/terms': () => [401, { error: 'invalid_token' }] }); await s.login(user('a')); await s.$('addBtn').onclick()
+  await s.$('terms-ok').onclick(); assert.match(s.$('terms-msg').textContent, /다시 로그인/)
+})
+test('늦게 온 차단 목록·운영진 목록이 다음 계정에 남지 않는다', async () => {
+  const late = [], slow = (body) => (id) => (id === 'a' ? new Promise((r) => late.push(() => r([200, body]))) : [200, []]), one = { id: 'x', created_at: '2026-01-01T00:00:00Z', nickname: '앞계정것', status: 'member' }
+  const s = await open({ 'GET /me': (id) => [200, { id, is_admin: true, member: member(id), terms_ok: true }], 'GET /me/blocks': slow([one]), 'GET /admin/members': slow([{ ...one, user_id: 'x' }]), 'GET /admin/events/pending': slow([{ ...EVENT, id: 'p', title: '앞계정것' }]),
+    'GET /admin/edits': slow([{ ...one, nick: '앞계정것', changes: {}, events: EVENT }]), 'GET /admin/reports?state=open': slow([{ ...one, kind: 'member', reason: 'spam', target_name: '앞계정것' }]) })
+  const tab = (rtab) => s.$('reviewScrim').fire('click', { target: { closest: (q) => (q === 'button' ? { id: '', dataset: { rtab } } : null) } }), blocks = () => s.$('meBody').fire('click', { target: { id: 'meBlocks', closest: (q) => (q === 'button' ? { id: 'meBlocks', dataset: {} } : null) } })
+  await s.login(user('a')); s.$('reviewBtn').onclick(); await tab('members'); s.$('meBtn').onclick(); await blocks(); await wait(); const asked = s.calls.map((c) => c.key)
+  for (const k of ['GET /me/blocks', 'GET /admin/members', 'GET /admin/events/pending', 'GET /admin/edits', 'GET /admin/reports?state=open']) assert.ok(asked.includes(k), k)
+  await s.login(null); await s.login(user('b')); s.$('reviewBtn').onclick(); s.$('meBtn').onclick(); await wait(); late.forEach((f) => f()); await wait()
+  assert.doesNotMatch(s.$('meBody').innerHTML, /앞계정것|차단한 사람 \d/)
+  for (const t of ['events', 'edits', 'reports', 'members']) { s.answer['GET /admin/members'] = s.answer['GET /admin/edits'] = s.answer['GET /admin/reports?state=open'] = () => new Promise(() => {}); await tab(t); assert.doesNotMatch(s.$('reviewList').innerHTML, /앞계정것|(제보|수정|신고|멤버) 1/, t) }
+})
+test('목록을 못 받으면 다시 시도 단추가 나오고, 없는 새로고침을 권하지 않는다', async () => {
+  const s = await open({ 'GET /events': () => null }); assert.match(s.$('status').innerHTML, /다시 시도/); assert.doesNotMatch(s.$('status').innerHTML, /새로고침/)
+  s.answer['GET /events'] = () => [200, [EVENT]]; await s.$('status').fire('click', { target: { closest: () => ({}) } }); await wait(); assert.match(s.$('grid').innerHTML, /예시 행사/); assert.equal(s.$('status').hidden, true)
+})
+test('https:// 만 쓴 링크는 보내지 않는다', async () => {
+  const s = await open(); await s.login(user('a')); await s.$('addBtn').onclick(); s.$('f-title').value = '제보'; s.$('f-insta').value = 'me'; s.$('f-url').value = 'https://'; await s.$('form').fire('submit')
+  assert.ok(!s.calls.some((c) => c.key === 'POST /events/submit')); assert.equal(s.$('f-url-err').hidden, false)
+})
+test('행사 창에서 갈래요를 누르고 로그인한 새 손님에게는 바로 가입 창이 뜬다', async () => {
+  const s = await open(newcomer); await s.openEvent(); await s.login(user('a')); assert.ok(s.shown('detailScrim')); assert.ok(s.shown('joinScrim'))
 })

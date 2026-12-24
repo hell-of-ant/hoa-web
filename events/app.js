@@ -318,7 +318,7 @@ const SITE=typeof CFG.siteOrigin==="string"&&/^https:\/\/[^/]+$/i.test(CFG.siteO
 const shareUrl=id=>SITE?`${SITE}/events/s/${encodeURIComponent(id)}`:location.protocol.startsWith("http")?`${location.origin}/events/s/${encodeURIComponent(id)}`:eventUrl(id);
 function setUrl(id){try{history.replaceState(null,"",id?eventUrl(id):location.pathname)}catch(_){}}
 function openDetail(id){S.open=id;S.confirm=false;$("detailScrim").hidden=false;renderDetail();if(S.events.has(id))setUrl(id)}
-function closeDetail(){S.open=null;S.confirm=false;$("detailScrim").hidden=true;setUrl(null)}
+function closeDetail(){S.open=null;S.confirm=false;closeSheet("detailScrim");setUrl(null)}
 let deepLinked=false;
 function openDeepLink(){
   if(deepLinked)return;deepLinked=true;
@@ -399,44 +399,51 @@ function renderReview(){
   }).join("");
 }
 
-function setStatus(m){const el=$("status");if(m){el.textContent=m;el.hidden=false}else el.hidden=true}
+const badUrl=u=>!!u&&!/^https?:\/\/[^\s\/?#]/i.test(u);   // https:// 만 쓴 것도 링크가 아니다
+function setStatus(m,retry){const el=$("status");if(m){el.innerHTML=esc(m)+(retry?' <button type="button" class="pill kr" id="retryBtn">다시 시도</button>':"");el.hidden=false}else el.hidden=true}
 let tT;function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,2800)}
 function openSheet(id){$(id).hidden=false}
-function closeSheet(id){$(id).hidden=true}
+function closeSheet(id){$(id).hidden=true;setTimeout(()=>askJoin(),0)}   // 미뤄 둔 가입 안내가 있으면 창이 다 닫힌 뒤에
 
 /* ---------- data ---------- */
 async function loadEvents(){
   if(!API)return;
   let data;
   try{data=await api("GET","/events",{auth:false})}
-  catch(_){S.loadFailed=true;setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
+  catch(_){S.loadFailed=true;setStatus("일정을 불러오지 못했어요.",true);S.loaded=true;render();return}
   S.loadFailed=false;S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
   if(S.resumeEdit&&S.events.has(S.resumeEdit)){const id=S.resumeEdit;S.resumeEdit=null;openEditReq(id)}
   if(S.resumeReport&&S.events.has(S.resumeReport)){const id=S.resumeReport;S.resumeReport=null;openReport("event",id)}
 }
-/* 앱에는 새로고침이 없다. 목록을 못 받았으면 인터넷이 다시 되거나 화면으로 돌아올 때 다시 받는다 */
-function retryEvents(){if(S.loadFailed&&!document.hidden){S.loadFailed=false;loadEvents();loadCounts()}}
+/* 앱에는 새로고침이 없다. 목록을 못 받았으면 다시 시도 단추를 누르거나, 인터넷이 다시 되거나, 화면으로 돌아올 때 다시 받는다 */
+function retryEvents(){if(S.loadFailed&&!document.hidden){S.loadFailed=false;setStatus("일정을 다시 불러오는 중이에요…");loadEvents();loadCounts()}}
+$("status").addEventListener("click",e=>{if(e.target.closest("#retryBtn"))retryEvents()});
 addEventListener("online",retryEvents);document.addEventListener("visibilitychange",retryEvents);
 async function loadPending(){
   if(!API||!S.isAdmin){S.pending=[];S.edits=[];S.reports=null;renderAdmin();return}
   loadEdits();loadReports();
-  let data;
-  try{data=await api("GET","/admin/events/pending")}catch(_){toast("승인 대기 목록을 불러오지 못했어요");return}
+  const uid=S.user?.id;let data;
+  try{data=await api("GET","/admin/events/pending")}catch(_){if(S.user?.id===uid)toast("승인 대기 목록을 불러오지 못했어요");return}
+  if(S.user?.id!==uid)return;   // 늦게 온 답은 요청한 사람이 그대로일 때만 쓴다(아래 목록들도 같다)
   S.pending=data.map(fromRow);renderAdmin();if(!$("reviewScrim").hidden)renderReview();
 }
 /* 로그인 알림은 로그인할 때뿐 아니라 화면으로 돌아올 때마다 온다. 같은 사람이면 가진 정보를 그대로 두고 새로 받은 것만 바꾼다 */
 async function refreshAuth(session){
   const user=session?.user||null;
-  if(user?.id!==S.user?.id)forgetAccount();
+  const fresh=user?.id!==S.user?.id;if(fresh)forgetAccount();
   S.user=user;
   await loadMe();
   if(S.user!==user)return;   // 기다리는 사이 로그아웃했거나 더 새로운 알림이 왔다
-  if(S.justLoggedIn&&S.user){S.justLoggedIn=false;toast(!S.meOk?"로그인했지만 내 정보를 불러오지 못했어요. 새로고침해 주세요":S.isAdmin?"운영진으로 로그인했어요":"로그인했어요")}
-  let after="";try{after=sessionStorage.getItem(AFTER_KEY)||""}catch(_){}
-  // 가입 창은 로그인하고 한 번만 저절로 띄운다. 또 띄우면 쓰던 내용이 지워진다
-  if(S.meOk&&S.canJoin&&!S.member&&!S.joinAsked){S.joinAsked=true;if(after.startsWith("report:"))runAfterLogin();else openJoin()}
-  else runAfterLogin();
+  if(S.justLoggedIn&&S.user){S.justLoggedIn=false;toast(!S.meOk?"로그인했지만 내 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요":S.isAdmin?"운영진으로 로그인했어요":"로그인했어요")}
+  runAfterLogin();askJoin(fresh);
   render();await Promise.all([loadPending(),loadAttendance(),loadMyEdits()]);
+}
+
+/* 가입 창은 로그인하고 한 번만 저절로 띄운다(또 띄우면 쓰던 내용이 지워진다). 다른 창이 열려 있으면 다 닫힌 뒤로 미룬다.
+   방금 로그인했을 때(fresh)만 행사 창 위에 띄운다 — 행사 창에서 갈래요를 누르고 로그인한 손님이 바로 가입하게 */
+function askJoin(fresh){
+  if(!S.user||!S.meOk||!S.canJoin||S.member||S.joinAsked||S.resumeReport||document.querySelector(".scrim:not([hidden])"+(fresh?":not(#detailScrim)":"")))return;
+  openJoin();
 }
 
 /* 사람이 바뀌면(로그아웃·다른 계정) 앞 사람 정보를 모두 지운다 */
@@ -608,7 +615,7 @@ $("form").addEventListener("submit",async ev=>{
   const title=$("f-title").value.trim(),start=$("f-start").value,end=$("f-end").value;
   const insta=$("f-insta").value.trim().replace(/^@+/,"").toLowerCase();
   const kakao=$("f-kakao").value.trim(),url=$("f-url").value.trim();
-  const errs={title:!title,start:!start||(!admin&&start<addDays(today(),-1)),end:!!(end&&start&&end<start),url:!!url&&!/^https?:\/\//i.test(url),kakao:!!kakao&&!KAKAO_RE.test(kakao),insta:!admin&&!/^[a-z0-9._]{1,30}$/.test(insta)};
+  const errs={title:!title,start:!start||(!admin&&start<addDays(today(),-1)),end:!!(end&&start&&end<start),url:badUrl(url),kakao:!!kakao&&!KAKAO_RE.test(kakao),insta:!admin&&!/^[a-z0-9._]{1,30}$/.test(insta)};
   for(const k in errs){$(`f-${k}-err`).hidden=!errs[k];$(`f-${k}-wrap`).classList.toggle("bad",errs[k])}
   if(Object.values(errs).some(Boolean)){const first=Object.keys(errs).find(k=>errs[k]);$(`f-${first}`)?.focus();return}
   if($("f-hp").value){closeForm();openSheet("doneScrim");return}  // bot trap
@@ -680,7 +687,8 @@ async function loadMyEdits(){
 }
 async function loadEdits(){
   if(!API||!S.isAdmin){S.edits=[];return}
-  let data;try{data=await api("GET","/admin/edits")}catch(_){S.edits=[];return}
+  const uid=S.user?.id;let data;try{data=await api("GET","/admin/edits")}catch(_){if(S.user?.id===uid)S.edits=[];return}
+  if(S.user?.id!==uid)return;
   S.edits=data.filter(r=>r.events);renderAdmin();if(!$("reviewScrim").hidden&&S.reviewTab==="edits")renderReview();
 }
 function renderEditsAdmin(){
@@ -708,7 +716,7 @@ $("editReqForm").addEventListener("submit",async ev=>{
   const id=S.reqFor,e=S.events.get(id);if(!e)return;
   const start=$("r-start").value,end=$("r-end").value,kakao=$("r-kakao").value.trim(),url=$("r-url").value.trim();
   const bad=!$("r-title").value.trim()?"행사 이름을 입력해 주세요":!start?"날짜를 골라 주세요":end&&end<start?"종료일은 시작일 이후로 골라 주세요"
-    :url&&!/^https?:\/\//i.test(url)?"링크는 https:// 로 시작해야 해요":kakao&&!KAKAO_RE.test(kakao)?"카카오톡 오픈채팅 링크를 확인해 주세요":"";
+    :badUrl(url)?"링크는 https:// 로 시작하는 전체 주소로 넣어 주세요":kakao&&!KAKAO_RE.test(kakao)?"카카오톡 오픈채팅 링크를 확인해 주세요":"";
   const msg=$("r-msg");if(bad){msg.textContent=bad;msg.hidden=false;return}
   const now={title:$("r-title").value.trim(),start_date:start,end_date:end&&end>start?end:"",start_time:$("r-time").value||"",venue:$("r-venue").value.trim(),
     genres:GENRES.filter(g=>rGenres.has(g)),url,kakao_url:kakao,memo:$("r-memo").value.trim()};
@@ -816,6 +824,7 @@ async function knowMe(then){
     if(S.user?.id!==user?.id)return;
     if(!S.meOk){toast("내 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요");return}
     render();loadPending();loadMyEdits();await loadAttendance();
+    if(S.user?.id!==user?.id)return;   // 명단을 기다리는 사이에도 로그아웃할 수 있다
   }
   then();
 }
@@ -1007,7 +1016,8 @@ async function blockUser(uid){
   loadAttendance();
 }
 async function loadBlocks(){
-  let data;try{data=await api("GET","/me/blocks")}catch(_){data=false}
+  const uid=S.user?.id;let data;try{data=await api("GET","/me/blocks")}catch(_){data=false}
+  if(S.user?.id!==uid)return;
   S.blocks=Array.isArray(data)?data:false;if(!$("meScrim").hidden)renderMe();
 }
 async function unblockUser(uid){
@@ -1069,7 +1079,7 @@ function askTerms(){
 }
 function closeTerms(ok){closeSheet("termsScrim");const w=termsWait;termsWait=null;if(w)w.done(ok)}
 async function agreeTerms(){await api("POST","/me/terms",{body:{version:CFG.termsVersion}});S.termsOk=true}
-const termsErr=err=>err.message==="bad_version"?"이용 규칙이 새로 바뀌었어요. 화면을 새로고침하거나 앱을 업데이트해 주세요":"동의를 저장하지 못했어요. 잠시 후 다시 시도해 주세요";
+const termsErr=err=>err.message==="bad_version"?"이용 규칙이 새로 바뀌었어요. "+(APP_AUTH?"앱을 업데이트해 주세요":"페이지를 새로고침해 주세요"):err.status===401?"로그인이 풀렸어요. 다시 로그인해 주세요":"동의를 저장하지 못했어요. 잠시 후 다시 시도해 주세요";
 $("terms-ok").onclick=async()=>{
   const b=$("terms-ok");b.disabled=true;
   try{await agreeTerms()}catch(err){$("terms-msg").textContent=termsErr(err);$("terms-msg").hidden=false;return}finally{b.disabled=false}
@@ -1080,7 +1090,9 @@ $("termsScrim").addEventListener("click",e=>{if(e.target===$("termsScrim")||e.ta
 /* ---------- 운영진: 신고 처리 ---------- */
 async function loadReports(){
   if(!API||!S.isAdmin){S.reports=null;return}
-  try{const d=await api("GET","/admin/reports?state=open");S.reports=Array.isArray(d)?d:false}catch(_){S.reports=false}
+  const uid=S.user?.id;let d;try{d=await api("GET","/admin/reports?state=open")}catch(_){d=false}
+  if(S.user?.id!==uid)return;
+  S.reports=Array.isArray(d)?d:false;
   renderAdmin();if(!$("reviewScrim").hidden)renderReview();
 }
 function renderReportsAdmin(){
@@ -1118,7 +1130,7 @@ function openJoin(edit){
   if(!S.meOk){knowMe(()=>{if(!S.member)openJoin()});return}
   if(!edit&&!joinEdit&&!$("joinScrim").hidden)return;   // 이미 쓰고 있는 가입 창은 비우지 않는다
   if(edit&&S.termsOk===false){askTerms().then(ok=>{if(ok)openJoin(true)});return}
-  joinEdit=!!edit;const m=S.member;
+  joinEdit=!!edit;const m=S.member;if(!edit)S.joinAsked=true;
   $("joinTitle").textContent=edit?"EDIT PROFILE":"JOIN";
   $("joinLead").textContent=edit?"닉네임과 인스타그램, 좋아하는 장르를 고칠 수 있어요.":"개미지옥 멤버가 되면 같이 가는 크루를 볼 수 있어요. 가입하면 바로 멤버가 돼요.";
   $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||S.user.email||"내 계정")}</b><small>${esc(PROVIDERS[S.provider]?.label||"이메일")} 계정으로 로그인했어요</small></span>`;
@@ -1203,8 +1215,9 @@ function renderMe(){
 /* admin: members tab */
 async function loadMembersAdmin(){
   if(!S.isAdmin)return;
-  let data;
-  try{data=await api("GET","/admin/members")}catch(_){toast("멤버 목록을 불러오지 못했어요");return}
+  const uid=S.user?.id;let data;
+  try{data=await api("GET","/admin/members")}catch(_){if(S.user?.id===uid)toast("멤버 목록을 불러오지 못했어요");return}
+  if(S.user?.id!==uid)return;
   S.adminMembers=data;if(!$("reviewScrim").hidden)renderReview();
 }
 function renderMembersAdmin(){
