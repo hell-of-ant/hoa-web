@@ -79,6 +79,19 @@ jarsigner -verify app/build/outputs/bundle/release/app-release.aab   # 서명됐
 - `Info.plist` 의 카메라 문구는 포스터 고르기에서 "사진 찍기"를 누를 때 씁니다. 사진 고르기는 시스템 선택 창이라 사진첩 권한 문구가 필요 없습니다
 - `ITSAppUsesNonExemptEncryption` 은 `false` 입니다. 앱은 운영체제의 HTTPS 와 웹뷰에 들어 있는 표준 해시(로그인 확인값)만 씁니다. 다른 암호화를 넣으면 다시 판단하세요
 - 안드로이드 권한은 `INTERNET` 하나입니다. 포스터 고르기는 시스템 파일 선택 창을 써서 권한이 필요 없습니다
+- [달력에 넣기]는 앱 안의 작은 플러그인 `HoaCalendar`(`HoaCalendarPlugin.java`·`HoaCalendarPlugin.swift`)가 휴대폰 달력의 추가 화면을 채워서 엽니다. 저장은 사용자가 누르므로 달력 접근을 요청하지 않습니다. iOS 16 이하는 접근 허용 없이 이 화면을 쓸 수 없어 `.ics` 파일을 공유 창으로 넘깁니다. 웹은 바로 내려받고, 카카오톡·인스타그램 같은 앱 안 브라우저에서만 공유 창을 먼저 씁니다
+- `Info.plist` 의 달력·연락처 문구는 접근을 요청하려고 넣은 것이 아닙니다. iOS 16 이하에서도 도는 앱이 EventKitUI 를 쓰면 애플이 두 문구를 요구합니다([Accessing the event store](https://developer.apple.com/documentation/eventkit/accessing-the-event-store)). iOS 17 이상을 위한 `NSCalendarsWriteOnlyAccess…`·`NSCalendarsFullAccess…` 는 접근을 요청하지 않으므로 넣지 않습니다
+
+### 달력에 넣기를 맥에서 처음 빌드할 때
+
+이 기능의 iOS 코드는 아직 Xcode 로 빌드해 보지 않았습니다. 순서대로 확인해 주세요.
+
+1. `npm ci && npm run sync:ios` 뒤 Xcode 에서 App 을 빌드합니다. `HoaCalendarPlugin.swift` 가 App 대상에 들어 있어야 합니다
+2. 앱이 예전처럼 열리고 로그인됩니다(첫 화면이 `HoaViewController` 로 바뀌었습니다)
+3. iOS 17 이상: 행사 → [달력에 넣기]. **허용을 묻는 창 없이** 일정 창이 뜨고 제목·장소·시각·설명이 채워져 있습니다
+4. [취소]는 아무 안내가 없고, [추가]는 "달력에 넣었어요"가 나오며 달력 앱에 들어 있습니다. 두 번째에도 창이 다시 뜹니다
+5. 시작 시각이 없는 행사와 여러 날 행사가 하루 종일로, 끝나는 날까지 들어갑니다
+6. iOS 15·16 시뮬레이터: 앱이 꺼지지 않고 공유 창이 뜹니다. **그 공유 창에 달력(캘린더) 항목이 나오는지**, 고르면 일정이 들어가는지 적어 주세요. 안 나오면 이 길은 쓸모가 없으니 다른 방법을 정해야 합니다
 - API 는 `../events/config.js` 의 `apiBase`(절대 주소)를 그대로 부릅니다. 백엔드가 앱 출처(`capacitor://localhost`, `https://localhost`)를 허용해야 앱에서 데이터가 보입니다
 - 소셜 로그인은 시스템 브라우저로 열고 `com.hellofant.app://auth/callback` 으로 앱에 돌아옵니다(PKCE). 이 주소가 Supabase → Authentication → URL Configuration → Redirect URLs 에 있어야 합니다. 없으면 로그인 뒤 웹 사이트로 갑니다
 - 돌아오는 주소는 `web/app-auth.js`, `AndroidManifest.xml`·`strings.xml`, `Info.plist` 에 같은 값으로 들어 있습니다. `npm test` 가 서로 맞는지 봅니다

@@ -50,7 +50,7 @@ test('규칙 판 이름이 규칙 페이지와 설정에서 같다', () => {
 test('아이폰 전용이고 필요한 문구·권한만 있다', () => {
   assert.deepEqual([...new Set(read('ios/App/App.xcodeproj/project.pbxproj').match(/TARGETED_DEVICE_FAMILY = [^;]+/g))], ['TARGETED_DEVICE_FAMILY = 1'])
   const plist = read('ios/App/App/Info.plist')
-  assert.deepEqual(plist.match(/NS\w+UsageDescription/g), ['NSCameraUsageDescription'])
+  assert.deepEqual(plist.match(/NS\w+UsageDescription/g), ['NSCalendarsUsageDescription', 'NSCameraUsageDescription', 'NSContactsUsageDescription'])
   assert.match(plist, /ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/)
   assert.deepEqual(read('android/app/src/main/AndroidManifest.xml').match(/uses-permission android:name="[^"]+"/g), ['uses-permission android:name="android.permission.INTERNET"'])
 })

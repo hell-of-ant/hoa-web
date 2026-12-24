@@ -39,8 +39,12 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCalendarsUsageDescription</key>
+	<string>고른 행사를 휴대폰 달력에 넣는 데 써요. 달력에 있는 다른 일정은 읽지 않아요.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>행사를 제보할 때 포스터를 바로 찍어 올리는 데 카메라를 써요.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>일정 추가 창이 달력에 든 사람의 이름과 사진을 보여 줄 때 써요. 개미지옥은 연락처를 가져가지 않아요.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

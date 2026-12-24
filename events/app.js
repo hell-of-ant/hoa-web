@@ -313,7 +313,7 @@ function renderDetail(){
     ${e.kakao&&KAKAO_RE.test(e.kakao)?`<a class="kakao" href="${esc(e.kakao)}" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg><span><b>카카오톡 오픈채팅방</b><small>이 행사 같이 갈 사람 모이는 방</small></span><i aria-hidden="true">↗</i></a>`:""}
     <div class="who reg">등록: ${esc(e.postedBy||"운영진")}${credit}${e.editedBy?` · 정보 수정 도움: ${esc(e.editedBy)}`:""}</div>
     ${S.isAdmin&&S.confirm?`<div class="confirm">“${esc(e.title)}” 일정을 삭제할까요? 되돌릴 수 없어요.<div class="acts"><button class="pill danger kr" id="delYes">삭제</button><button class="pill kr" id="delNo">취소</button></div></div>`:
-      `<div class="acts">${e.status!=="pending"?`<button class="pill solid kr share-btn" id="shareBtn"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M5 5l3-3 3 3M3 8v5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> 공유하기</button>`:""}${S.isAdmin?`<button class="pill kr" id="editBtn">수정</button><button class="pill kr" id="delBtn">삭제</button>`:e.status==="approved"?`<button class="pill kr" id="editReqBtn">${S.myEdits.has(e.id)?"수정 요청 대기 중":"정보 수정 요청"}</button>`:""}</div>`}
+      `<div class="acts">${e.status!=="pending"?`<button class="pill solid kr share-btn" id="shareBtn"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M5 5l3-3 3 3M3 8v5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> 공유하기</button>`:""}${e.status==="approved"&&endOf(e)>=today()?`<button class="pill kr" id="calBtn">달력에 넣기</button>`:""}${S.isAdmin?`<button class="pill kr" id="editBtn">수정</button><button class="pill kr" id="delBtn">삭제</button>`:e.status==="approved"?`<button class="pill kr" id="editReqBtn">${S.myEdits.has(e.id)?"수정 요청 대기 중":"정보 수정 요청"}</button>`:""}</div>`}
     ${!S.isAdmin&&e.status==="approved"?`<div class="textlinks left"><button type="button" id="reportBtn">이 행사 신고하기</button></div>`:""}
   </div></div>`;
 }
@@ -389,6 +389,62 @@ async function nativeShare(){
   // url 까지 함께 넘기면 안드로이드는 글 뒤에 한 번 더 붙인다. 주소로 시작하는 글은 아이폰이 통째로 주소로 볼 수 있어 끝에 둔다
   try{await plugin.share({title:o.title,text:`${o.text}\n${o.url}`,dialogTitle:"공유하기"})}
   catch(err){if(!/cancel|in progress/i.test(err?.message||""))toast("공유 창을 열지 못했어요. 링크를 복사해서 보내주세요")}
+}
+
+/* ---------- 휴대폰 달력에 넣기 ----------
+   앱: 휴대폰 달력의 추가 화면을 채워서 연다(HoaCalendar — 안드로이드·iOS 껍데기 안의 코드). 저장은 손님이 누르고, 달력 권한은 쓰지 않는다
+   웹·iOS 16 이하: .ics 파일을 만들어 넘긴다. 서버를 거치지 않는다
+   행사에는 끝나는 시각이 없어 어림으로 넣고 설명에 적는다 */
+function calEvent(e){
+  const last=endOf(e),t=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(e.time||""),kst=(d,h,m)=>Date.parse(d+"T00:00:00Z")+((h-9)*60+m)*6e4;   // 행사 시각은 늘 한국 시간
+  const c={title:e.title,location:e.venue||"",url:shareUrl(e.id),allDay:true,startDate:e.start,lastDate:last,endDate:addDays(last,1),timeZone:"Asia/Seoul"};
+  const notes=[];
+  if(t&&(last===e.start||(last===addDays(e.start,1)&&+t[1]>=18))){   // 하루 행사, 또는 저녁에 시작해 다음 날 끝나는 행사
+    c.allDay=false;c.guess=true;c.start=kst(e.start,+t[1],+t[2]);c.end=last===e.start?c.start+3*36e5:kst(last,6,0);
+    notes.push("끝나는 시각은 정해지지 않아 어림으로 넣었어요.");
+  }else{
+    c.start=Date.parse(e.start+"T00:00:00Z");c.end=Date.parse(c.endDate+"T00:00:00Z");   // 하루 종일은 날짜만 뜻한다(안드로이드 달력 규칙: UTC 자정)
+    notes.push(t?`첫날 ${e.time}에 시작해요.`:"시작 시각은 아직 정해지지 않았어요.");
+  }
+  if(e.memo)notes.push(e.memo);
+  if(e.url&&/^https?:\/\//i.test(e.url))notes.push("예매·정보: "+e.url);
+  notes.push("행사 보기: "+c.url);c.notes=notes.join("\n\n");
+  return c;
+}
+/* RFC 5545: 특수문자는 \\ 로 막고, 한 줄은 75바이트를 넘지 않게 글자 사이에서 접는다 */
+function icsText(e){
+  const c=calEvent(e),stamp=ms=>new Date(ms).toISOString().replace(/[-:]|\.\d+/g,""),day=d=>d.replace(/-/g,"");
+  const text=s=>String(s).replace(/\r\n?/g,"\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g," ").replace(/[\\;,]/g,"\\$&").replace(/\n/g,"\\n");
+  const size=ch=>{const n=ch.codePointAt(0);return n<0x80?1:n<0x800?2:n<0x10000?3:4};
+  const fold=line=>{let out="",n=0;for(const ch of line){const b=size(ch);if(n+b>75){out+="\r\n ";n=1}out+=ch;n+=b}return out};
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//HELL OF ANT//Events//KO","CALSCALE:GREGORIAN","METHOD:PUBLISH","BEGIN:VEVENT",`UID:${e.id}@hell-of-ant.com`,`DTSTAMP:${stamp(Date.now())}`,
+    ...(c.allDay?[`DTSTART;VALUE=DATE:${day(c.startDate)}`,`DTEND;VALUE=DATE:${day(c.endDate)}`]:[`DTSTART:${stamp(c.start)}`,`DTEND:${stamp(c.end)}`]),
+    `SUMMARY:${text(c.title)}`,...(c.location?[`LOCATION:${text(c.location)}`]:[]),`DESCRIPTION:${text(c.notes)}`,`URL:${c.url}`,"END:VEVENT","END:VCALENDAR",""].map(fold).join("\r\n");
+}
+let calBack="";   // 달력 앱에 다녀온 뒤 보여 줄 안내
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&calBack){toast(calBack,5000);calBack=""}});
+async function addToCalendar(e){
+  const c=calEvent(e),guess=c.guess?"끝나는 시각은 어림으로 넣었어요":"";
+  const cap=window.Capacitor,app=!!cap?.isNativePlatform?.(),native=app&&cap.Plugins?.HoaCalendar;
+  if(native){
+    try{
+      const r=await native.add(c);
+      if(r?.saved)toast("달력에 넣었어요"+(guess?". "+guess:""),guess?5000:2800);
+      else if(r?.saved===undefined&&guess){toast(guess,5000);calBack=guess}   // 안드로이드는 달력 앱으로 넘어가 가려지므로 돌아왔을 때 한 번 더
+      return;
+    }
+    catch(err){if(err?.code!=="UNAVAILABLE"){toast("달력을 열지 못했어요. 달력 앱이 있는지 확인해 주세요");return}}   // UNAVAILABLE = iOS 16 이하
+  }
+  const file=new File([icsText(e)],"hell-of-ant.ics",{type:"text/calendar"});
+  // 웹은 바로 내려받는다. 카카오톡·인스타그램 같은 앱 안 브라우저만 내려받기가 막히기도 해서 공유 창을 먼저 쓴다(모르는 브라우저는 내려받기)
+  const inApp=/KAKAOTALK|Instagram|Barcelona|FBAN|FBAV|\bLine\/|NAVER\(inapp|DaumApps/i.test(navigator.userAgent||"");
+  if((app||inApp)&&navigator.canShare?.({files:[file]})){
+    try{await navigator.share({files:[file]});if(guess)toast(guess,5000);return}
+    catch(err){if(err?.name==="AbortError")return}   // 손님이 닫음. 다른 까닭이면 아래로
+  }
+  if(app){toast("이 휴대폰에서는 달력에 넣지 못했어요");return}   // 앱 안에서는 내려받기가 안 된다
+  const a=document.createElement("a"),href=URL.createObjectURL(file);a.href=href;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),6e4);
+  toast((guess?guess+". ":"")+"받은 달력 파일을 열어 주세요. 안 받아졌으면 크롬이나 사파리에서 다시 눌러 주세요",8000);
 }
 
 function renderReview(){
@@ -552,6 +608,7 @@ $("detailScrim").addEventListener("click",async e=>{
   else if(t.id==="editReqBtn"){openEditReq(S.open)}
   else if(t.id==="reportBtn"){openReport("event",S.open)}
   else if(t.id==="shareBtn"){const ev=S.events.get(S.open);if(ev)openShare(ev)}
+  else if(t.id==="calBtn"){const ev=S.events.get(S.open);if(ev){t.disabled=true;try{await addToCalendar(ev)}finally{t.disabled=false}}}
 });
 $("reviewScrim").addEventListener("click",async e=>{
   if(e.target===$("reviewScrim")||e.target.closest("#closeReview")){closeSheet("reviewScrim");return}
