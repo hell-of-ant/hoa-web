@@ -38,7 +38,7 @@ test('앱 첫 화면은 바깥 서버를 기다리지 않는다', () => {
 
 test('앱에서만 화면 전체에 두 번 눌러 확대를 끈다(두 손가락 확대와 스크롤은 그대로)', () => {
   execFileSync(process.execPath, [fileURLToPath(at('scripts/copy-web.mjs'))])
-  for (const f of ['index.html', 'events/index.html', 'events/terms.html', 'events/privacy.html', 'events/delete-account.html']) assert.equal(read('www/' + f).split('<style>html{touch-action:manipulation}</style>').length, 2, f)
+  for (const f of ['index.html', 'events/index.html', 'events/terms.html', 'events/privacy.html', 'events/delete-account.html', 'events/support.html']) assert.equal(read('www/' + f).split('<style>html{touch-action:manipulation}</style>').length, 2, f)
   assert.doesNotMatch(read('../events/index.html'), /html\{touch-action/)
 })
 
