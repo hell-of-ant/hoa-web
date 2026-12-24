@@ -1270,6 +1270,8 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 .rules{margin:0;padding-left:18px;display:grid;gap:5px;font-size:13.5px}
 #termsScrim a,.consent .chk a{color:var(--violet-2);text-decoration:underline;text-underline-offset:3px}
 @media (max-width:480px){.rtabs{padding-inline:8px;gap:0}.rtabs button{padding-inline:8px;white-space:nowrap}.field textarea{font-size:16px}}
+/* 아이폰은 16px 보다 작은 입력 칸에 들어가면 화면을 저절로 확대한다. 손가락으로 쓰는 기기에서만 키운다(가로로 눕혀도) */
+@media (pointer:coarse){#pick,.search input,.field input,.field textarea,.copyrow input{font-size:16px}}
 /* 아래에 붙는 작은 창: 마지막 단추가 휴대폰 아래쪽 막대(홈 막대·내비게이션 단추)에 가리지 않게 */
 @media (max-width:480px){.sheet.gate,.sheet.login,.sheet.share,.sheet.done{padding-bottom:calc(22px + env(safe-area-inset-bottom,0px))}}
 </style>
@@ -1295,7 +1297,7 @@ html{scrollbar-color:var(--line-2) var(--bg)}
 <script defer src="/_vercel/insights/script.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
 <script src="config.js?v=29"></script>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=36"></script>
 <script>
 /* 상단바: 아래로 스크롤하면 숨기고, 위로 올리면 다시 보여줌 */
 (function hideBar(){

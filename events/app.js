@@ -178,7 +178,7 @@ $("nextBox").addEventListener("focusin",e=>{nFocus=e.target.matches(":focus-visi
 $("nextBox").addEventListener("focusout",()=>{nFocus=false;syncPause()});
 function renderGrid(){
   const items=list(),t=today();
-  $("count").textContent=evState()==="failed"?"":`${items.length}개 일정`;
+  $("count").textContent=evState()!=="ready"?"":`${items.length}개 일정`;
   $("grid").innerHTML=items.slice(0,S.shown).map(e=>{
     const range=e.end&&e.end>e.start?`<small>– ${md(e.end)} ${wd(e.end)}</small>`:"";
     return `<button class="card${endOf(e)<t?" past":""}" data-open="${esc(e.id)}">
@@ -236,7 +236,7 @@ function renderCal(){
   const inMonth=evs.filter(e=>inMonthOf(e,m));
   if(!S.sel||ym(S.sel)!==m){const firstEv=inMonth.find(e=>e.start>=m+"-01");S.sel=ym(t)===m?t:(firstEv?firstEv.start:m+"-01")}
   $("calTitle").textContent=m.replace("-",".");
-  $("calCount").innerHTML=evState()==="failed"?"":`이번 달 <b>${inMonth.length}</b>개`;
+  $("calCount").innerHTML=evState()!=="ready"?"":`이번 달 <b>${inMonth.length}</b>개`;
   $("calDow").innerHTML=WD.map((d,i)=>`<span class="${i===0||i===6?"we":""}" aria-hidden="true">${matchMedia("(max-width:900px)").matches?d[0]:d}</span>`).join("");
   let html="";
   for(let i=0;i<cells;i++){
@@ -421,6 +421,8 @@ function setStatus(m,retry){const el=$("status");if(m){el.innerHTML=esc(m)+(retr
 let tT;function toast(m,ms=2800){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,ms)}
 const toTop=el=>{const s=el.querySelector(".sheet");if(s)s.scrollTop=0};   // 숨긴 창은 지난번에 내린 자리를 기억한다
 function openSheet(id){const el=$(id),was=el.hidden;el.hidden=false;if(was)toTop(el)}
+/* 창을 열면 첫 칸으로 커서를 옮긴다. 그 사이 손님이 창 안의 다른 칸을 쓰기 시작했으면 뺏지 않는다(글자가 엉뚱한 칸에 들어간다) */
+function focusFirst(scrim,find){setTimeout(()=>{const a=document.activeElement;if(!(a&&a.matches("input,textarea,select")&&$(scrim).contains(a)))find().focus()},30)}
 function closeSheet(id){$(id).hidden=true;setTimeout(()=>askJoin(),0)}   // 미뤄 둔 가입 안내가 있으면 창이 다 닫힌 뒤에
 
 /* ---------- data ---------- */
@@ -621,7 +623,7 @@ function openForm(id,fromPending){
   $("f-flyer-msg").textContent="세로형 포스터(A4 비율) 이미지를 추천해요. 없으면 제목으로 포스터를 만들어 보여줘요.";
   ["title","start","end","insta","url","kakao"].forEach(k=>{$(`f-${k}-err`).hidden=true;$(`f-${k}-wrap`).classList.remove("bad")});
   $("saveBtn").textContent=!admin?"제보하기":fromPending?"승인하고 게시":"저장";
-  openSheet("formScrim");setTimeout(()=>$("f-title").focus(),30);
+  openSheet("formScrim");focusFirst("formScrim",()=>$("f-title"));
 }
 function closeForm(){closeSheet("formScrim");S.editing=null;S.editingPending=false;if(S.flyer.url&&S.flyer.url.startsWith("blob:"))URL.revokeObjectURL(S.flyer.url)}
 $("cancelBtn").onclick=closeForm;
@@ -695,7 +697,7 @@ function openEditReq(id){
   $("r-url").value=e.url||"";$("r-kakao").value=e.kakao||"";$("r-memo").value=e.memo||"";$("r-reason").value="";
   rGenres=new Set(e.genres||[]);renderReqGenres();$("r-msg").hidden=true;
   $("r-pending").hidden=!S.myEdits.has(id);
-  closeDetail();openSheet("editReqScrim");setTimeout(()=>$("r-title").focus(),30);
+  closeDetail();openSheet("editReqScrim");focusFirst("editReqScrim",()=>$("r-title"));
 }
 function closeEditReq(){closeSheet("editReqScrim");const id=S.reqFor;S.reqFor=null;if(id&&S.events.has(id))openDetail(id,true)}
 async function loadMyEdits(){
@@ -1087,7 +1089,7 @@ function openReport(kind,id,name){
   $("rep-target").textContent=kind==="event"?`행사 · ${name}`:`멤버 · ${name}`;
   $("rep-reasons").innerHTML=REASONS.map(([k,l])=>`<label class="chk"><input type="radio" name="rep-reason" value="${k}"><span>${l}</span></label>`).join("");
   $("rep-note").value="";$("rep-msg").hidden=true;$("reportForm").hidden=false;$("reportDone").hidden=true;
-  openSheet("reportScrim");setTimeout(()=>$("rep-reasons").querySelector("input").focus(),30);
+  openSheet("reportScrim");focusFirst("reportScrim",()=>$("rep-reasons").querySelector("input"));
 }
 $("rep-reasons").addEventListener("change",()=>{$("rep-msg").hidden=true});
 $("reportForm").addEventListener("submit",async ev=>{
@@ -1187,7 +1189,7 @@ function openJoin(edit){
   $("joinSend").textContent=edit?"저장":"멤버로 시작하기";
   S.leaving=false;renderJoinAccount();
   closeSheet("meScrim");closeSheet("gateScrim");openSheet("joinScrim");
-  setTimeout(()=>$("j-nick").focus(),30);
+  focusFirst("joinScrim",()=>$("j-nick"));
 }
 /* 가입하지 않은 로그인 계정도 여기서 로그아웃·삭제할 수 있게(내 정보 창은 멤버만 열린다) */
 function renderJoinAccount(){

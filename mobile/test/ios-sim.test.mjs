@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { EVENT, html, open, wait } from './calendar-screen.mjs'
+import { EVENT, html, open, user, wait } from './calendar-screen.mjs'
 
 const CONFIG = { apiBase: 'https://api.example', supabaseUrl: 'x', supabaseAnonKey: 'x', termsVersion: 'v', kakaoJsKey: 'a'.repeat(32) }
 const events = (...list) => ({ 'GET /events': () => [200, list.map((e, i) => ({ ...EVENT, id: 'e' + (i + 1), ...e }))] })
@@ -109,4 +109,23 @@ test('마우스를 올린 색은 마우스가 있는 기기에서만 쓴다', ()
   }
   assert.deepEqual(loose, [])
   assert.match(html, /@media \(hover:hover\)\{#shopBtn\.fab-shop:hover\{/)
+})
+
+test('창을 열자마자 다른 칸을 쓰기 시작하면 커서를 뺏지 않는다', async () => {
+  const none = { 'GET /me': (id) => [200, { id, is_admin: false, member: null, terms_ok: false }] }
+  for (const [scrim, first, show, answer] of [['formScrim', 'f-title', (s) => s.$('addBtn').onclick()], ['editReqScrim', 'r-title', async (s) => { await s.openEvent(); await s.detail('editReqBtn') }], ['joinScrim', 'j-nick', (s) => { s.$('joinLater').onclick(); s.$('meBtn').onclick() }, none]])
+    for (const typing of [false, true]) {
+      const s = await open(answer); await s.login(user('a'), 50); let moved = 0; s.$(first).focus = () => { moved++ }
+      const other = s.$('other'); other.matches = () => true; s.$(scrim).contains = (e) => e === other
+      await show(s); assert.ok(s.shown(scrim), scrim); if (typing) s.doc.activeElement = other
+      await wait(60); assert.equal(moved, typing ? 0 : 1, `${scrim} ${typing}`)
+    }
+})
+test('일정을 받는 동안에는 건수를 비운다', async () => {
+  let send; const s = await open({ 'GET /events': () => new Promise((r) => { send = () => r([200, [EVENT]]) }) }); await click(s, 'viewSeg', '[data-view]', { view: 'cal' }); assert.equal(s.$('calCount').innerHTML, '')
+  await click(s, 'viewSeg', '[data-view]', { view: 'list' }); assert.match(s.$('blank').innerHTML, /LOADING/); assert.equal(s.$('count').textContent, '')
+  send(); await wait(); assert.equal(s.$('count').textContent, '1개 일정')
+})
+test('터치 기기의 입력 칸은 모두 16px 이상이다(아이폰이 저절로 확대하지 않게)', () => {
+  assert.match(html, /@media \(pointer:coarse\)\{#pick,\.search input,\.field input,\.field textarea,\.copyrow input\{font-size:16px\}\}/)
 })

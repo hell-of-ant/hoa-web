@@ -99,6 +99,12 @@ for (const [page, script] of [['index.html', 'app.js']]) {
   }
 }
 
+// 앱에서는 글이나 사진을 빠르게 두 번 눌러도 확대되지 않게 한다. 두 손가락 확대와 스크롤은 그대로다(manipulation). 웹은 건드리지 않는다
+for (const f of readdirSync(join(out, 'events')).filter((f) => f.endsWith('.html'))) {
+  const file = join(out, 'events', f)
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/<head>/i, '<head>\n<style>html{touch-action:manipulation}</style>'))
+}
+
 const html = readFileSync(join(out, 'events', 'index.html'), 'utf8')
 if (!/<head>/i.test(html)) {
   console.error('events/index.html 에 <head> 가 없어 <base> 를 넣지 못함')
