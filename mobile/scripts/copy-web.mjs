@@ -18,6 +18,7 @@
 import { cpSync, readdirSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseProblems } from './check-release.mjs'
 
 // 공유 링크·기본 포스터가 가리킬 웹 사이트 주소(끝 / 없이)
 const SITE_ORIGIN = 'https://hell-of-ant.com'
@@ -29,6 +30,15 @@ const out = join(here, '..', 'www')
 if (!existsSync(join(src, 'index.html'))) {
   console.error(`웹 화면을 찾지 못함: ${src}/index.html`)
   process.exit(1)
+}
+
+// 덜 채운 방침이 앱에 들어가지 않게 묶기 전에 멈춘다. 시험(npm test)만 HOA_ALLOW_TODO=1 로 지나간다
+if (process.env.HOA_ALLOW_TODO !== '1') {
+  const problems = releaseProblems(src)
+  if (problems.length) {
+    problems.forEach((p) => console.error(p))
+    process.exit(1)
+  }
 }
 
 rmSync(out, { recursive: true, force: true })

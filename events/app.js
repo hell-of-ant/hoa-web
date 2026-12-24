@@ -35,6 +35,7 @@ const CFG=window.HOA_CONFIG||{};
 // 로그인(카카오·이메일)만 Supabase Auth 로. 데이터는 모두 백엔드(CFG.apiBase)로 — 화면은 DB 를 직접 부르지 않는다
 // 앱(iOS·안드로이드) 묶음에만 있는 로그인 모듈. 웹에서는 null 이라 아래 갈래를 타지 않는다
 const APP_AUTH=window.HOA_APP_AUTH||null;
+const OAUTH_RETURN=/[#&]access_token=/.test(location.hash); // 로그인 도구가 주소를 지우기 전에 본다
 const sb=(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase)?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey,APP_AUTH?.clientOptions):null;
 const API=(CFG.apiBase||"").replace(/\/+$/,"");
 /* 백엔드 호출. auth=true 면 로그인 토큰을 붙인다(없으면 붙이지 않음). 실패하면 {message:오류 이름, status} 를 던진다 */
@@ -401,7 +402,7 @@ function renderReview(){
 
 const badUrl=u=>!!u&&!/^https?:\/\/[^\s\/?#]/i.test(u);   // https:// 만 쓴 것도 링크가 아니다
 function setStatus(m,retry){const el=$("status");if(m){el.innerHTML=esc(m)+(retry?' <button type="button" class="pill kr" id="retryBtn">다시 시도</button>':"");el.hidden=false}else el.hidden=true}
-let tT;function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,2800)}
+let tT;function toast(m,ms=2800){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,ms)}
 function openSheet(id){$(id).hidden=false}
 function closeSheet(id){$(id).hidden=true;setTimeout(()=>askJoin(),0)}   // 미뤄 둔 가입 안내가 있으면 창이 다 닫힌 뒤에
 
@@ -843,15 +844,39 @@ function renderAccount(){
 const kakaoName=()=>S.user?.user_metadata?.name||S.user?.user_metadata?.full_name||S.user?.user_metadata?.nickname||"";
 const kakaoAvatar=()=>{const u=S.user?.user_metadata?.avatar_url||S.user?.user_metadata?.picture||"";return u.replace(/^http:\/\//i,"https://")};
 const AFTER_KEY="hoa_after_login";
+/* Apple 로그인 확인값 {id,token} — 탈퇴할 때 서버가 Apple 연결을 끊는 데 한 번 쓴다. 로그인 직후에만 오므로 이 기기에만 두고, 로그아웃하면 지운다 */
+const VIA_KEY="hoa_login_via",APPLE_KEY="hoa_apple_token";
+const loginVia=()=>{try{return sessionStorage.getItem(VIA_KEY)||""}catch(_){return ""}};
+const clearVia=()=>{try{sessionStorage.removeItem(VIA_KEY)}catch(_){}};
+const hasApple=u=>[u?.app_metadata?.provider,...(u?.app_metadata?.providers||[]),...(u?.identities||[]).map(i=>i.provider)].includes("apple");
+const readApple=()=>{try{return JSON.parse(localStorage.getItem(APPLE_KEY))}catch(_){return null}};
+function keepAppleToken(evt,session){
+  try{
+    if(evt==="SIGNED_OUT"){localStorage.removeItem(APPLE_KEY);return}
+    if(!session)return; // 인터넷이 끊긴 채 열면 잠시 비어 올 수 있어 지우지 않는다
+    // 다른 로그인의 확인값도 같은 이름으로 오므로, Apple 로 시작해 돌아온 첫 로그인일 때만 둔다
+    const via=loginVia();clearVia();
+    if(session.provider_refresh_token&&via==="apple"&&hasApple(session.user))localStorage.setItem(APPLE_KEY,JSON.stringify({id:session.user.id,token:session.provider_refresh_token}));
+    else if(readApple()?.id!==session.user.id)localStorage.removeItem(APPLE_KEY); // 다른 탭에서 계정이 바뀜
+  }catch(_){}
+}
+/* 탈퇴 요청이 실제로 쓰는 로그인과 같은 사람의 확인값만 */
+async function appleTokenForLeave(){
+  try{const a=readApple(),{data}=await sb.auth.getSession();return a?.token&&a.id===data?.session?.user?.id?a.token:""}catch(_){return ""}
+}
 /* 소셜 로그인 종류 — config.js 의 authProviders 순서대로 버튼이 생김(기본 카카오만) */
 const PROVIDERS={kakao:{label:"카카오",cls:"kakao-login",cta:"카카오로 3초 만에 시작"},google:{label:"구글",cls:"google-login",cta:"구글로 계속하기"},apple:{label:"Apple",cls:"apple-login",cta:"Apple로 계속하기"}};
 const AUTH=(Array.isArray(CFG.authProviders)&&CFG.authProviders.length?CFG.authProviders:["kakao"]).filter(p=>PROVIDERS[p]);
+// 로그인 종류가 둘 이상이면 카카오만 가리키는 말을 쓰지 않는다
+const MULTI=AUTH.length>1,NAME_LABEL=MULTI?"로그인 이름":"카카오";
 const LOGIN_WITH=AUTH.length===1?`${PROVIDERS[AUTH[0]].label}로`:"소셜 계정으로";
+// Apple 버튼은 Apple 이 만들어 주는 그림(로고·글꼴·비율이 정해져 있음)을 그대로 쓴다. 어두운 바탕이라 흰색, 높이는 버튼(46px)과 같게
+const APPLE_FACE='<img src="apple-button.png" width="240" height="46" alt="Apple로 계속하기">';
 const KAKAO_ICON='<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg>';
 function renderGateLogins(){
   const box=$("gateLogins");if(!box)return;
   if(S.user){box.innerHTML=`<button class="pill solid kr lg" type="button" data-provider="${AUTH[0]}">멤버로 시작하기</button>`;return}
-  box.innerHTML=AUTH.map(p=>`<button class="pill ${PROVIDERS[p].cls} lg" type="button" data-provider="${p}">${p==="kakao"?KAKAO_ICON:""}${esc(PROVIDERS[p].cta)}</button>`).join("")+`<div class="textlinks"><button type="button" data-email-login="1">이메일로 로그인</button></div>`;
+  box.innerHTML=AUTH.map(p=>`<button class="pill ${PROVIDERS[p].cls} lg" type="button" data-provider="${p}">${p==="apple"?APPLE_FACE:(p==="kakao"?KAKAO_ICON:"")+esc(PROVIDERS[p].cta)}</button>`).join("")+`<div class="textlinks"><button type="button" data-email-login="1">이메일로 로그인</button></div>`;
 }
 function requestAdd(){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
@@ -874,7 +899,7 @@ function runAfterLogin(){
 async function socialLogin(provider,after){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
   if(!PROVIDERS[provider])provider=AUTH[0];
-  try{after?sessionStorage.setItem(AFTER_KEY,after):sessionStorage.removeItem(AFTER_KEY)}catch(_){}
+  try{after?sessionStorage.setItem(AFTER_KEY,after):sessionStorage.removeItem(AFTER_KEY);provider==="apple"?sessionStorage.setItem(VIA_KEY,provider):sessionStorage.removeItem(VIA_KEY)}catch(_){}
   const {error}=APP_AUTH?await APP_AUTH.login(provider):await sb.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+location.pathname+location.search}});
   if(error)toast(`${PROVIDERS[provider].label} 로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요`);
 }
@@ -910,7 +935,7 @@ function renderCrew(){
   box.innerHTML=`<section class="crew" aria-label="이번 주 개미지옥 동선">${head}${list.slice(0,3).map(e=>{const d=e.start<ws?ws:e.start;
     return `<button class="crow" data-open="${esc(e.id)}"><span class="cd">${wd(d)}<b>${parse(d).getDate()}</b></span><span style="min-width:0"><span class="ct" style="display:block">${esc(e.title)}</span><span class="cm" style="display:block">${esc(e.venue||"")}</span></span><span class="cn">${countOf(e.id)}명</span></button>`}).join("")}
     <div class="crew-cta"><p>${ghosts(total)}<span>이번 주 개미지옥 ${total}명이 움직여요. 누가 가는지는 멤버만 볼 수 있어요.</span></p>
-    <button class="pill kakao-login lg" type="button" data-kakao="1"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4C7 4 3 7.1 3 11c0 2.5 1.7 4.7 4.2 5.9L6.5 20l3.6-2.3c.6.1 1.2.1 1.9.1 5 0 9-3.1 9-7s-4-6.8-9-6.8z" fill="currentColor"/></svg>${S.user?"멤버 가입하고 같이 가는 사람 보기":"카카오로 시작하고 누가 가는지 보기"}</button></div></section>`;
+    <button class="pill ${MULTI?"solid kr":"kakao-login"} lg" type="button" data-kakao="1">${MULTI?"":KAKAO_ICON}${S.user?"멤버 가입하고 같이 가는 사람 보기":MULTI?"로그인하고 누가 가는지 보기":"카카오로 시작하고 누가 가는지 보기"}</button></div></section>`;
 }
 
 /* detail block */
@@ -1155,8 +1180,12 @@ function renderJoinAccount(){
 const LEAVE_TEXT="로그인 계정과 프로필, 갈래요, 수정 요청, 내가 만든 롤링페이퍼(받은 쪽지 포함)와 남긴 쪽지가 바로 지워지고 되돌릴 수 없어요.";
 async function leaveAccount(btn,scrim){
   btn.disabled=true;
-  try{await api("DELETE","/me")}catch(_){btn.disabled=false;toast("탈퇴하지 못했어요. 운영진에게 문의해 주세요");return}
-  await sb.auth.signOut();closeSheet(scrim);toast("탈퇴했어요. 그동안 고마웠어요");
+  const apple=hasApple(S.user),token=await appleTokenForLeave();let r;
+  try{r=await api("DELETE","/me",token?{body:{apple_refresh_token:token}}:undefined)}catch(_){btn.disabled=false;toast("탈퇴하지 못했어요. 운영진에게 문의해 주세요");return}
+  await sb.auth.signOut();closeSheet(scrim);
+  // 서버가 Apple 연결을 끊지 못했으면(확인값이 없거나 Apple 이 답하지 않음) 직접 끊는 길을 알린다
+  if(apple&&!r?.apple_revoked)toast("탈퇴했어요. Apple 연결은 아이폰 설정 → 내 이름 → Apple로 로그인에서 끊어 주세요",9000);
+  else toast("탈퇴했어요. 그동안 고마웠어요");
 }
 function renderJGenres(){$("j-genres").innerHTML=GENRES.filter(g=>g!=="ETC").map(g=>`<button type="button" class="tag${hl(g)}" data-jg="${esc(g)}" aria-pressed="${jGenres.has(g)}">${esc(g)}</button>`).join("")}
 function joinErr(id,wrap,msg){const el=$(id);el.textContent=msg;el.hidden=!msg;if(wrap)$(wrap).classList.toggle("bad",!!msg)}
@@ -1227,8 +1256,8 @@ function renderMembersAdmin(){
   const list=q?all.filter(m=>[m.nickname,m.kakao_name,m.instagram].join(" ").toLowerCase().includes(q)):all;
   const n=all.filter(m=>m.status==="member").length;
   return `<div class="mlist"><div class="who" style="padding-top:12px">멤버 ${n}명${all.length>n?` · 차단 ${all.length-n}명`:""} · 가입하면 바로 멤버가 돼요</div>
-    <label class="search"><input id="memberQ" type="search" placeholder="닉네임, 카카오 이름, 인스타 검색" value="${esc(S.memberQ||"")}" aria-label="멤버 검색"></label>
-    ${list.map(m=>`<div class="mrow${m.status==="blocked"?" blocked":""}"><div class="prow">${avatar(m)}<span class="pn"><b>${esc(m.nickname)}${m.status==="blocked"?' <span class="badge-me" style="background:var(--danger)">차단</span>':""}</b><small>카카오: ${esc(m.kakao_name||"-")}${m.instagram?` · @${esc(m.instagram)}`:""} · ${m.created_at.slice(5,10).replace("-",".")} 가입</small></span></div>
+    <label class="search"><input id="memberQ" type="search" placeholder="닉네임, ${MULTI?NAME_LABEL:"카카오 이름"}, 인스타 검색" value="${esc(S.memberQ||"")}" aria-label="멤버 검색"></label>
+    ${list.map(m=>`<div class="mrow${m.status==="blocked"?" blocked":""}"><div class="prow">${avatar(m)}<span class="pn"><b>${esc(m.nickname)}${m.status==="blocked"?' <span class="badge-me" style="background:var(--danger)">차단</span>':""}</b><small>${NAME_LABEL}: ${esc(m.kakao_name||"-")}${m.instagram?` · @${esc(m.instagram)}`:""} · ${m.created_at.slice(5,10).replace("-",".")} 가입</small></span></div>
       ${S.blocking===m.user_id?`<span class="acts"><button class="pill danger kr" data-block-yes="${esc(m.user_id)}">차단</button><button class="pill kr" data-block-no="1">취소</button></span>`
         :m.status==="blocked"?`<button class="pill kr" data-unblock="${esc(m.user_id)}">해제</button>`:`<button class="pill kr" data-block="${esc(m.user_id)}">차단</button>`}</div>`).join("")||`<div class="who" style="padding:16px 0">${q?"검색 결과가 없어요.":"아직 가입한 멤버가 없어요."}</div>`}
   </div>`;
@@ -1289,11 +1318,14 @@ $("peopleBody").addEventListener("click",e=>{
 
 /* OAuth 에러로 돌아온 경우 */
 (function oauthError(){
+  const label=loginVia()==="apple"?"Apple":"카카오";
+  // 웹: 로그인을 마치고 돌아온 화면이 아니면(취소·뒤로가기) 시작 표시를 지운다 — 다른 탭의 카카오 로그인을 Apple 로 잘못 알지 않게
+  if(!APP_AUTH){if(!OAUTH_RETURN)clearVia();addEventListener("pageshow",e=>{if(e.persisted)clearVia()})}
   const h=new URLSearchParams(location.hash.slice(1)),q=new URLSearchParams(location.search);
   const msg=h.get("error_description")||q.get("error_description");
   if(!msg)return;
   try{["error","error_code","error_description"].forEach(k=>q.delete(k));history.replaceState(null,"",location.pathname+(q.toString()?"?"+q:""))}catch(_){}
-  setTimeout(()=>toast(/email/i.test(msg)?"카카오 로그인 설정(이메일) 문제로 로그인하지 못했어요. 운영진에게 알려 주세요":/signup|sign up|not allowed/i.test(msg)?"지금은 가입을 받을 수 없어요. 운영진에게 알려 주세요":"카카오 로그인에 실패했어요. 다시 시도해 주세요"),400);
+  setTimeout(()=>toast(/email/i.test(msg)?label+" 로그인 설정(이메일) 문제로 로그인하지 못했어요. 운영진에게 알려 주세요":/signup|sign up|not allowed/i.test(msg)?"지금은 가입을 받을 수 없어요. 운영진에게 알려 주세요":label+" 로그인에 실패했어요. 다시 시도해 주세요"),400);
 })();
 
 /* ---------- boot ---------- */
@@ -1308,7 +1340,7 @@ if(!API){
   loadCounts();
   // 로그인은 Supabase Auth. 못 불러와도 일정 보기는 된다
   // supabase-js: don't await other calls inside this callback; defer instead
-  if(sb)sb.auth.onAuthStateChange((_evt,session)=>{setTimeout(()=>refreshAuth(session),0)});
+  if(sb)sb.auth.onAuthStateChange((evt,session)=>{setTimeout(()=>{keepAppleToken(evt,session);refreshAuth(session)},0)});
   if(sb&&APP_AUTH)APP_AUTH.init({sb,toast});
 }
 })();
