@@ -409,11 +409,14 @@ async function loadEvents(){
   if(!API)return;
   let data;
   try{data=await api("GET","/events",{auth:false})}
-  catch(_){setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
-  S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
+  catch(_){S.loadFailed=true;setStatus("일정을 불러오지 못했어요. 잠시 후 새로고침해 주세요.");S.loaded=true;render();return}
+  S.loadFailed=false;S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
   if(S.resumeEdit&&S.events.has(S.resumeEdit)){const id=S.resumeEdit;S.resumeEdit=null;openEditReq(id)}
   if(S.resumeReport&&S.events.has(S.resumeReport)){const id=S.resumeReport;S.resumeReport=null;openReport("event",id)}
 }
+/* 앱에는 새로고침이 없다. 목록을 못 받았으면 인터넷이 다시 되거나 화면으로 돌아올 때 다시 받는다 */
+function retryEvents(){if(S.loadFailed&&!document.hidden){S.loadFailed=false;loadEvents();loadCounts()}}
+addEventListener("online",retryEvents);document.addEventListener("visibilitychange",retryEvents);
 async function loadPending(){
   if(!API||!S.isAdmin){S.pending=[];S.edits=[];S.reports=null;renderAdmin();return}
   loadEdits();loadReports();
@@ -421,15 +424,27 @@ async function loadPending(){
   try{data=await api("GET","/admin/events/pending")}catch(_){toast("승인 대기 목록을 불러오지 못했어요");return}
   S.pending=data.map(fromRow);renderAdmin();if(!$("reviewScrim").hidden)renderReview();
 }
+/* 로그인 알림은 로그인할 때뿐 아니라 화면으로 돌아올 때마다 온다. 같은 사람이면 가진 정보를 그대로 두고 새로 받은 것만 바꾼다 */
 async function refreshAuth(session){
-  if(session?.user?.id!==S.user?.id)S.blocks=null;
-  S.user=session?.user||null;S.isAdmin=false;S.adminName="";
+  const user=session?.user||null;
+  if(user?.id!==S.user?.id)forgetAccount();
+  S.user=user;
   await loadMe();
+  if(S.user!==user)return;   // 기다리는 사이 로그아웃했거나 더 새로운 알림이 왔다
   if(S.justLoggedIn&&S.user){S.justLoggedIn=false;toast(!S.meOk?"로그인했지만 내 정보를 불러오지 못했어요. 새로고침해 주세요":S.isAdmin?"운영진으로 로그인했어요":"로그인했어요")}
   let after="";try{after=sessionStorage.getItem(AFTER_KEY)||""}catch(_){}
-  if(S.canJoin&&!S.member&&!after.startsWith("report:"))openJoin();else runAfterLogin();
-  S.adminMembers=null;
+  // 가입 창은 로그인하고 한 번만 저절로 띄운다. 또 띄우면 쓰던 내용이 지워진다
+  if(S.meOk&&S.canJoin&&!S.member&&!S.joinAsked){S.joinAsked=true;if(after.startsWith("report:"))runAfterLogin();else openJoin()}
+  else runAfterLogin();
   render();await Promise.all([loadPending(),loadAttendance(),loadMyEdits()]);
+}
+
+/* 사람이 바뀌면(로그아웃·다른 계정) 앞 사람 정보를 모두 지운다 */
+function forgetAccount(){
+  if(S.user)["meScrim","peopleScrim","joinScrim","reviewScrim"].forEach(closeSheet);
+  $("meBody").innerHTML=$("peopleBody").innerHTML="";
+  Object.assign(S,{member:null,isSocial:false,canJoin:false,provider:"",termsOk:undefined,meOk:false,joinAsked:false,isAdmin:false,adminName:"",blocks:null,adminMembers:null,
+    pending:[],edits:[],reports:null,att:new Map(),myAtt:new Set(),myEdits:new Set()});
 }
 
 /* image: shrink large photos before upload */
@@ -578,7 +593,7 @@ function openForm(id,fromPending){
   fGenres=new Set(e?.genres||[]);renderFormGenres();
   $("f-flyer").value="";S.flyer={path:e?.flyerPath||null,file:null,url:e?.flyer||null};setFlyerPreview(S.flyer.url);
   $("f-flyer-msg").textContent="세로형 포스터(A4 비율) 이미지를 추천해요. 없으면 제목으로 포스터를 만들어 보여줘요.";
-  ["title","start","end","insta","kakao"].forEach(k=>{$(`f-${k}-err`).hidden=true;$(`f-${k}-wrap`).classList.remove("bad")});
+  ["title","start","end","insta","url","kakao"].forEach(k=>{$(`f-${k}-err`).hidden=true;$(`f-${k}-wrap`).classList.remove("bad")});
   $("saveBtn").textContent=!admin?"제보하기":fromPending?"승인하고 게시":"저장";
   openSheet("formScrim");setTimeout(()=>$("f-title").focus(),30);
 }
@@ -592,8 +607,8 @@ $("form").addEventListener("submit",async ev=>{
   const admin=S.isAdmin;
   const title=$("f-title").value.trim(),start=$("f-start").value,end=$("f-end").value;
   const insta=$("f-insta").value.trim().replace(/^@+/,"").toLowerCase();
-  const kakao=$("f-kakao").value.trim();
-  const errs={title:!title,start:!start||(!admin&&start<addDays(today(),-1)),end:!!(end&&start&&end<start),kakao:!!kakao&&!KAKAO_RE.test(kakao),insta:!admin&&!/^[a-z0-9._]{1,30}$/.test(insta)};
+  const kakao=$("f-kakao").value.trim(),url=$("f-url").value.trim();
+  const errs={title:!title,start:!start||(!admin&&start<addDays(today(),-1)),end:!!(end&&start&&end<start),url:!!url&&!/^https?:\/\//i.test(url),kakao:!!kakao&&!KAKAO_RE.test(kakao),insta:!admin&&!/^[a-z0-9._]{1,30}$/.test(insta)};
   for(const k in errs){$(`f-${k}-err`).hidden=!errs[k];$(`f-${k}-wrap`).classList.toggle("bad",errs[k])}
   if(Object.values(errs).some(Boolean)){const first=Object.keys(errs).find(k=>errs[k]);$(`f-${first}`)?.focus();return}
   if($("f-hp").value){closeForm();openSheet("doneScrim");return}  // bot trap
@@ -607,13 +622,12 @@ $("form").addEventListener("submit",async ev=>{
     const genres=GENRES.filter(g=>fGenres.has(g));
     if(!admin){
       await api("POST","/events/submit",{auth:false,body:{title,start_date:start,end_date:end&&end>start?end:null,start_time:$("f-time").value||"",
-        venue:$("f-venue").value.trim(),genres,url:$("f-url").value.trim()||null,memo:$("f-memo").value.trim(),
+        venue:$("f-venue").value.trim(),genres,url:url||null,memo:$("f-memo").value.trim(),
         flyer_path:flyerPath,instagram:insta,note:$("f-note").value.trim(),credit:$("f-credit").checked,kakao_url:kakao||null}});
       closeForm();openSheet("doneScrim");return;
     }
-    const url=$("f-url").value.trim();
     const row={title,start_date:start,end_date:end&&end>start?end:null,start_time:$("f-time").value||null,venue:$("f-venue").value.trim()||null,
-      genres,url:/^https?:\/\//i.test(url)?url:null,kakao_url:kakao||null,memo:$("f-memo").value.trim()||null,flyer_path:flyerPath};
+      genres,url:url||null,kakao_url:kakao||null,memo:$("f-memo").value.trim()||null,flyer_path:flyerPath};
     let id=S.editing;
     if(id){
       // 승인 대기 제보를 고쳐 게시하면 approve:true — 게시자·승인 시각은 백엔드가 적는다
@@ -646,6 +660,7 @@ function openEditReq(id){
   const e=S.events.get(id);if(!e||!API)return;
   if(!S.user){openGate(id,"edit","edit:"+id);return}
   if(S.isAdmin){closeDetail();openForm(id);return}
+  if(!S.meOk){knowMe(()=>openEditReq(id));return}
   if(!isMember()){toast(S.member?.status==="blocked"?"이용이 제한된 계정이에요":"크루원 가입 후 요청할 수 있어요");if(S.canJoin&&!S.member)openJoin();return}
   if(S.termsOk===false){askTerms().then(ok=>{if(ok)openEditReq(id)});return}
   S.reqFor=id;
@@ -658,9 +673,10 @@ function openEditReq(id){
 }
 function closeEditReq(){closeSheet("editReqScrim");const id=S.reqFor;S.reqFor=null;if(id&&S.events.has(id))openDetail(id)}
 async function loadMyEdits(){
-  S.myEdits=new Set();if(!API||!S.user||S.isAdmin)return;
-  let data=[];try{data=await api("GET","/me/edit-requests")}catch(_){}
-  (data||[]).forEach(id=>S.myEdits.add(id));
+  const uid=S.user?.id;if(!API||!uid||S.isAdmin){S.myEdits=new Set();return}
+  let data;try{data=await api("GET","/me/edit-requests")}catch(_){return}
+  if(S.user?.id!==uid)return;
+  S.myEdits=new Set(data||[]);if(S.open)renderDetail();
 }
 async function loadEdits(){
   if(!API||!S.isAdmin){S.edits=[];return}
@@ -763,8 +779,8 @@ let attSeq=0;   // 로그인 알림이 겹쳐 여러 번 불려도 마지막 응
 async function loadAttendance(){
   const seq=++attSeq;
   if(!API||!canSeeCrew()){S.att=new Map();S.myAtt=new Set();render();return}
-  let data=[];
-  try{data=await api("GET","/attendance")}catch(_){}
+  let data;
+  try{data=await api("GET","/attendance")}catch(_){if(seq===attSeq)render();return}   // 못 받으면 가진 명단을 그대로 둔다
   if(seq!==attSeq)return;
   S.att=new Map();S.myAtt=new Set();
   for(const r of data){
@@ -776,17 +792,32 @@ async function loadAttendance(){
   }
   render();
 }
-/* 내 정보 — 운영진인지·운영진 이름·회원 정보를 백엔드 /me 한 번으로 */
+/* 내 정보 — 운영진인지·운영진 이름·회원 정보를 백엔드 /me 한 번으로. 새로 받았으면 true.
+   S.meOk = 지금 로그인한 사람의 정보를 한 번이라도 받았는지. 못 받으면 가진 정보를 그대로 둔다("회원 아님"과 "모름"은 다르다) */
+let meSeq=0,meDone=0;
 async function loadMe(){
-  S.member=null;S.isSocial=false;S.canJoin=false;S.provider="";S.termsOk=undefined;S.meOk=false;
-  if(!S.user)return;
+  const user=S.user,seq=++meSeq;
+  if(!user)return false;
   const ids=[S.user.app_metadata?.provider,...(S.user.identities||[]).map(i=>i.provider)];
-  S.provider=ids.find(p=>PROVIDERS[p])||"";S.isSocial=S.canJoin=!!S.provider;
+  S.provider=ids.find(p=>PROVIDERS[p])||"";S.isSocial=!!S.provider;if(!S.meOk)S.canJoin=S.isSocial;
   // 이메일 계정은 운영진인지 회원인지 /me 로만 알 수 있어, 한 번 실패하면 다시 묻는다
-  try{const me=await api("GET","/me").catch(()=>api("GET","/me"));S.meOk=true;S.isAdmin=!!me.is_admin;S.adminName=S.isAdmin?(me.admin_name||"운영진"):"";S.member=me.member||null;S.termsOk=me.terms_ok;
-    // 이메일 회원도 가입·이용한다. 운영진 전용 이메일 계정은 예전처럼 가입 창을 띄우지 않는다(/me 를 받은 뒤에만 정함)
-    if(!S.isAdmin)S.canJoin=true}
-  catch(_){}
+  let me;try{me=await api("GET","/me").catch(()=>api("GET","/me"))}catch(_){return false}
+  if(S.user?.id!==user.id||seq<meDone)return false;   // 기다리는 사이 사람이 바뀌었거나 더 늦게 보낸 요청이 먼저 왔다
+  meDone=seq;S.meOk=true;S.isAdmin=!!me.is_admin;S.adminName=S.isAdmin?(me.admin_name||"운영진"):"";S.member=me.member||null;S.termsOk=me.terms_ok;
+  // 이메일 회원도 가입·이용한다. 운영진 전용 이메일 계정은 예전처럼 가입 창을 띄우지 않는다(/me 를 받은 뒤에만 정함)
+  S.canJoin=S.isSocial||!S.isAdmin;
+  return true;
+}
+/* 회원인지 아직 모르면(S.meOk 아님) 다시 물어보고, 알게 되면 하던 일(then)을 잇는다 */
+async function knowMe(then){
+  const user=S.user;
+  if(!S.meOk){
+    await loadMe();
+    if(S.user?.id!==user?.id)return;
+    if(!S.meOk){toast("내 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요");return}
+    render();loadPending();loadMyEdits();await loadAttendance();
+  }
+  then();
 }
 
 /* account chrome */
@@ -817,6 +848,7 @@ function requestAdd(){
   if(!sb){toast("아직 서비스 설정이 끝나지 않았어요");return}
   if(S.isAdmin){openForm(null);return}
   if(!S.user){openGate(null,"add");return}
+  if(!S.meOk){knowMe(requestAdd);return}
   if(S.member?.status==="blocked"){toast("이용이 제한된 계정이에요");return}
   if(!S.member){try{sessionStorage.setItem(AFTER_KEY,"add")}catch(_){}openJoin();return}
   if(S.termsOk===false){askTerms().then(ok=>{if(ok)openForm(null)});return}
@@ -886,6 +918,7 @@ const t0=()=>today();
 let attBusy=false;
 async function toggleAttend(id){
   if(!S.user){openGate(id,"guest");return}
+  if(!S.meOk){knowMe(()=>{if(!mine(id))toggleAttend(id)});return}
   if(S.isAdmin&&!S.isSocial){toast(`운영진 계정으로는 갈래요를 누를 수 없어요. ${LOGIN_WITH} 로그인해 주세요`);return}
   if(!S.member){openJoin();return}
   if(S.member.status!=="member"){toast("이용이 제한된 계정이에요");return}
@@ -897,10 +930,11 @@ async function toggleAttend(id){
     render();
   };
   apply(on);
-  let failed=false;
-  try{await api(on?"PUT":"DELETE","/events/"+encodeURIComponent(id)+"/attend")}catch(_){failed=true}
+  let failed=null;
+  try{await api(on?"PUT":"DELETE","/events/"+encodeURIComponent(id)+"/attend")}catch(err){failed=err}
   attBusy=false;
-  if(failed){apply(!on);toast("저장하지 못했어요. 다시 눌러 주세요");return}
+  if(S.user?.id!==me.user_id)return;   // 기다리는 사이 로그아웃했다
+  if(failed){apply(!on);toast(failed.status===401?"로그인이 풀렸어요. 다시 로그인해 주세요":"저장하지 못했어요. 다시 눌러 주세요");return}
   if(on){const e=S.events.get(id);toast(e&&endOf(e)<today()?"다녀온 행사로 기록했어요":"갈래요! 내 일정에 추가했어요")}
 }
 
@@ -936,6 +970,7 @@ function openGate(id,mode,after){
 /* people (S08) */
 let peopleFor=null;
 function openPeople(id){
+  if(S.user&&!S.meOk){knowMe(()=>openPeople(id));return}
   if(!canSeeCrew()){openGate(id,"guest");return}
   peopleFor=id;S.peopleQ="";S.peopleMenu=null;S.peopleBlocking=false;renderPeople();openSheet("peopleScrim");
 }
@@ -1080,12 +1115,14 @@ async function resolveReport(id,action){
 let jGenres=new Set(),joinEdit=false;
 function openJoin(edit){
   if(!S.user)return;
+  if(!S.meOk){knowMe(()=>{if(!S.member)openJoin()});return}
+  if(!edit&&!joinEdit&&!$("joinScrim").hidden)return;   // 이미 쓰고 있는 가입 창은 비우지 않는다
   if(edit&&S.termsOk===false){askTerms().then(ok=>{if(ok)openJoin(true)});return}
   joinEdit=!!edit;const m=S.member;
   $("joinTitle").textContent=edit?"EDIT PROFILE":"JOIN";
   $("joinLead").textContent=edit?"닉네임과 인스타그램, 좋아하는 장르를 고칠 수 있어요.":"개미지옥 멤버가 되면 같이 가는 크루를 볼 수 있어요. 가입하면 바로 멤버가 돼요.";
   $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||S.user.email||"내 계정")}</b><small>${esc(PROVIDERS[S.provider]?.label||"이메일")} 계정으로 로그인했어요</small></span>`;
-  $("j-nick").value=m?.nickname||kakaoName().slice(0,20);
+  $("j-nick").value=m?.nickname||[...kakaoName()].slice(0,20).join("");
   $("j-insta").value=m?.instagram?"@"+m.instagram:"";
   jGenres=new Set(m?.genres||[]);renderJGenres();
   $("j-consent").hidden=!!edit;$("j-age").checked=false;$("j-rule").checked=false;
@@ -1128,11 +1165,12 @@ async function submitJoin(ev){
   if(error){
     const m=error.message||"";
     if(m==="banned_word")joinErr("j-nick-err","j-nick-wrap","쓸 수 없는 표현이 들어 있어요. 다른 닉네임으로 바꿔 주세요.");
-    toast(ruleErr(m)?ruleErr(m):/blocked/.test(m)?"이용이 제한된 계정이에요. 운영진에게 문의해 주세요":/invalid_instagram/.test(m)?"인스타그램 아이디를 확인해 주세요":/invalid_nickname/.test(m)?"닉네임을 확인해 주세요":"저장하지 못했어요. 다시 눌러 주세요");
+    toast(ruleErr(m)?ruleErr(m):error.status===401?"로그인이 풀렸어요. 다시 로그인해 주세요":/blocked/.test(m)?"이용이 제한된 계정이에요. 운영진에게 문의해 주세요":/invalid_instagram/.test(m)?"인스타그램 아이디를 확인해 주세요":/invalid_nickname/.test(m)?"닉네임을 확인해 주세요":"저장하지 못했어요. 다시 눌러 주세요");
     return;
   }
   const first=!S.member;
-  await loadMe();closeSheet("joinScrim");renderAccount();
+  if(!await loadMe()&&first)S.meOk=false;   // 가입은 됐는데 새 정보를 못 받았다 → 다음에 누를 때 다시 묻는다
+  closeSheet("joinScrim");renderAccount();
   toast(first?"개미지옥 멤버가 됐어요! 가고 싶은 행사에 갈래요를 눌러 보세요":"프로필을 저장했어요");
   await loadAttendance();
   runAfterLogin();
@@ -1140,6 +1178,7 @@ async function submitJoin(ev){
 
 /* me (S09) */
 function openMe(){
+  if(!S.meOk){knowMe(openMe);return}
   if(!S.member){openJoin();return}
   S.meTab=S.meTab||"up";S.leaving=false;S.blocksOpen=false;renderMe();openSheet("meScrim");
 }
