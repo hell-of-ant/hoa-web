@@ -10,7 +10,7 @@ const source = read('web/app-back.js')
 function open({ platform = 'android', scrims = [] } = {}) {
   const s = { on: {}, exits: 0, keys: [], clicks: [] }
   const document = {
-    querySelector: (q) => (q.startsWith('#editReqScrim') ? scrims.includes('editReqScrim') : scrims.length > 0) || null,
+    querySelector: (q) => (q[0] === '#' ? scrims.includes(q.match(/\w+/)[0]) : scrims.length > 0) || null,
     getElementById: (id) => ({ click: () => s.clicks.push(id) }),
     dispatchEvent: (e) => s.keys.push(e.key),
   }
@@ -34,6 +34,10 @@ test('팝업이 떠 있으면 앱을 끝내지 않고 닫는다', () => {
 test('수정 요청 창은 취소 단추로 닫는다', () => {
   const s = open({ scrims: ['editReqScrim'] }); s.on.backButton({})
   assert.equal(s.exits, 0); assert.deepEqual(s.clicks, ['r-cancel'])
+})
+test('수정 요청 위에 규칙 동의 창이 떠 있으면 동의 창부터 닫는다', () => {
+  const s = open({ scrims: ['editReqScrim', 'termsScrim'] }); s.on.backButton({})
+  assert.deepEqual(s.clicks, []); assert.deepEqual(s.keys, ['Escape'])
 })
 test('웹과 아이폰에서는 아무것도 하지 않는다', () => {
   for (const platform of ['web', 'ios']) assert.deepEqual(open({ platform }).on, {})

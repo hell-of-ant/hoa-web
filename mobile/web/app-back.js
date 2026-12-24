@@ -15,8 +15,8 @@ if (!App) return;
 App.addListener('backButton', () => {
   const d = w.document;
   if (!d.querySelector('.scrim:not([hidden])')) { App.exitApp(); return; }
-  // 수정 요청 창은 Esc 처리에 없어서 닫기 단추를 누른다
-  if (d.querySelector('#editReqScrim:not([hidden])')) { d.getElementById('r-cancel').click(); return; }
+  // 수정 요청 창은 Esc 처리에 없어서 닫기 단추를 누른다. 그 위에 규칙 동의 창이 떠 있으면 동의 창부터(Esc 가 닫는다)
+  if (d.querySelector('#editReqScrim:not([hidden])') && !d.querySelector('#termsScrim:not([hidden])')) { d.getElementById('r-cancel').click(); return; }
   d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
 });
 })(window);
