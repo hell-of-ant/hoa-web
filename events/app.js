@@ -86,6 +86,7 @@ function inDate(e){
     default:return end>=t;
   }
 }
+const inMonthOf=(e,m)=>e.start<=m+"-31"&&endOf(e)>=m+"-01";
 function genreHit(e){return !S.genres.size||(e.genres||[]).some(g=>S.genres.has(g))}
 function textHit(e){if(!S.q)return true;const q=S.q.toLowerCase();return [e.title,e.venue,e.memo,e.credit,(e.genres||[]).join(" ")].some(v=>String(v||"").toLowerCase().includes(q))}
 function list(ignore){
@@ -113,9 +114,11 @@ function renderGenreToggle(){
 function renderFilters(){
   $("dateTags").innerHTML=DATE_OPTS.map(o=>`<button class="tag kr" data-date="${o.id}" aria-pressed="${!S.pick&&S.date===o.id}">${o.label}</button>`).join("")+
     `<label class="tag kr" aria-pressed="${!!S.pick}"><select id="pick" aria-label="연도와 월 선택"><option value="">날짜 선택</option>${monthOptions().map(m=>`<option value="${m}" ${m===S.pick?"selected":""}>${m.replace("-",".")}</option>`).join("")}</select></label>`;
-  const gc={};list("genre").forEach(e=>(e.genres||[]).forEach(g=>gc[g]=(gc[g]||0)+1));
+  // 달력은 보고 있는 달을 센다. 그 달에 없는 장르도 0으로 남겨 달을 넘길 때 달력이 위아래로 밀리지 않게 한다
+  const gc={},cal=S.view==="cal",m=S.calMonth||ym(today());
+  (cal?[...S.events.values()].filter(textHit):list("genre")).forEach(e=>(e.genres||[]).forEach(g=>gc[g]=(gc[g]||0)+(!cal||inMonthOf(e,m)?1:0)));
   $("genreTags").innerHTML=`<button class="tag" data-genre="" aria-pressed="${!S.genres.size}">ALL</button>`+
-    GENRES.filter(g=>gc[g]||S.genres.has(g)).map(g=>`<button class="tag${hl(g)}" data-genre="${esc(g)}" aria-pressed="${S.genres.has(g)}">${esc(g)} <span class="n">${gc[g]||0}</span></button>`).join("");
+    GENRES.filter(g=>g in gc||S.genres.has(g)).map(g=>`<button class="tag${hl(g)}" data-genre="${esc(g)}" aria-pressed="${S.genres.has(g)}">${esc(g)} <span class="n">${gc[g]||0}</span></button>`).join("");
   renderGenreToggle();
 }
 function genInner(e){return `<span>${md(e.start)} ${wd(e.start)}</span><b>${esc(e.title)}</b>`}
@@ -131,6 +134,9 @@ function flyerHTML(e){
 document.addEventListener("error",ev=>{const img=ev.target;if(!(img instanceof HTMLImageElement)||!img.dataset.gen)return;
   const d=document.createElement("div");d.className="gen";d.style.setProperty("--h",img.dataset.h||"0");d.innerHTML=img.dataset.gen;img.replaceWith(d)},true);
 
+/* 일정 목록이 지금 어떤 상태인가. failed 는 한 건도 못 받은 채 실패한 때 — "일정이 없다"고 말하면 안 된다 */
+const evState=()=>!API||S.events.size||(S.gotEvents&&!S.loadFailed)?"ready":S.loadFailed?"failed":"loading";
+const EV_WAIT={failed:"일정을 불러오지 못했어요",loading:"일정을 불러오는 중이에요…"};
 /* NEXT UP 배너: 오늘 행사가 여러 개면 자동으로 넘겨 보여줘요 */
 const ROTATE_MS=4000;
 let nextTimer=null,nextIdx=0,nextKey="",nextPaused=false;
@@ -149,7 +155,7 @@ function renderNext(){
     else if(!best||e.start<best.start||(e.start===best.start&&(e.time||"99")<(best.time||"99")))best=e;
   }
   clearInterval(nextTimer);nextTimer=null;
-  if(!todays.length&&!best){nextKey="";$("nextBox").innerHTML=`<div class="next empty"><div><div class="k">NEXT UP</div><div class="t">${S.loaded||!sb?"아직 예정된 일정이 없어요":"일정을 불러오는 중이에요…"}</div></div></div>`;return}
+  if(!todays.length&&!best){nextKey="";$("nextBox").innerHTML=`<div class="next empty"><div><div class="k">NEXT UP</div><div class="t">${EV_WAIT[evState()]||"아직 예정된 일정이 없어요"}</div></div></div>`;return}
   if(!todays.length){nextKey="";$("nextBox").innerHTML=`<button class="next" data-open="${esc(best.id)}">${nextInner(best,dday(best.start))}</button>`;return}
   todays.sort((a,b)=>((a.start<t)-(b.start<t))||(a.time||"99").localeCompare(b.time||"99"));
   const key=todays.map(e=>e.id).join(",");if(key!==nextKey){nextKey=key;nextIdx=0}
@@ -172,7 +178,7 @@ $("nextBox").addEventListener("focusin",e=>{nFocus=e.target.matches(":focus-visi
 $("nextBox").addEventListener("focusout",()=>{nFocus=false;syncPause()});
 function renderGrid(){
   const items=list(),t=today();
-  $("count").textContent=`${items.length}개 일정`;
+  $("count").textContent=evState()==="failed"?"":`${items.length}개 일정`;
   $("grid").innerHTML=items.slice(0,S.shown).map(e=>{
     const range=e.end&&e.end>e.start?`<small>– ${md(e.end)} ${wd(e.end)}</small>`:"";
     return `<button class="card${endOf(e)<t?" past":""}" data-open="${esc(e.id)}">
@@ -188,7 +194,8 @@ function renderGrid(){
   const blank=$("blank");
   if(items.length){blank.hidden=true;return}
   blank.hidden=false;
-  if(sb&&!S.loaded){blank.innerHTML=`<b>LOADING</b>일정을 불러오는 중이에요…`;return}
+  if(evState()==="failed"){blank.innerHTML=`<b>CAN'T LOAD</b>일정을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.`;return}
+  if(evState()==="loading"){blank.innerHTML=`<b>LOADING</b>일정을 불러오는 중이에요…`;return}
   const filtered=S.q||S.genres.size||S.pick||S.date!=="upcoming";
   blank.innerHTML=filtered&&S.events.size?`<b>NO EVENTS</b>조건에 맞는 일정이 없어요.<button class="pill kr" id="resetBtn">필터 초기화</button>`
     :`<b>NO EVENTS YET</b>가고 싶은 공연이나 파티를 제보해 주세요. 운영진이 확인한 뒤 게시해요.${sb?`<button class="pill solid" id="emptyAdd">+ ADD EVENT</button>`:""}`;
@@ -196,7 +203,7 @@ function renderGrid(){
 function renderStats(){
   const t=today(),m=t.slice(0,7);let up=0,mo=0,all=0;
   for(const [,e] of S.events){all++;const end=endOf(e);if(end>=t)up++;if(e.start.slice(0,7)<=m&&end.slice(0,7)>=m)mo++}
-  const ready=S.loaded||!sb;
+  const ready=evState()==="ready";
   $("stUp").textContent=ready?up:"–";$("stMonth").textContent=ready?mo:"–";$("stAll").textContent=ready?all:"–";
 }
 function renderAdmin(){
@@ -226,10 +233,10 @@ function renderCal(){
   const m=S.calMonth,evs=calEvents(),first=parse(m+"-01"),startDow=first.getDay();
   const dim=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
   const cells=Math.ceil((startDow+dim)/7)*7;
-  const inMonth=evs.filter(e=>e.start<=m+"-31"&&endOf(e)>=m+"-01");
+  const inMonth=evs.filter(e=>inMonthOf(e,m));
   if(!S.sel||ym(S.sel)!==m){const firstEv=inMonth.find(e=>e.start>=m+"-01");S.sel=ym(t)===m?t:(firstEv?firstEv.start:m+"-01")}
   $("calTitle").textContent=m.replace("-",".");
-  $("calCount").innerHTML=`이번 달 <b>${inMonth.length}</b>개`;
+  $("calCount").innerHTML=evState()==="failed"?"":`이번 달 <b>${inMonth.length}</b>개`;
   $("calDow").innerHTML=WD.map((d,i)=>`<span class="${i===0||i===6?"we":""}" aria-hidden="true">${matchMedia("(max-width:900px)").matches?d[0]:d}</span>`).join("");
   let html="";
   for(let i=0;i<cells;i++){
@@ -251,7 +258,7 @@ function renderDayPanel(evs,inMonth){
   const head=`<div class="dph"><b>${md(day)} ${wd(day)}</b><span>${list.length?list.length+"개 일정":""}</span></div>`;
   if(!list.length){
     let body;
-    if(sb&&!S.loaded)body="일정을 불러오는 중이에요…";
+    if(evState()!=="ready")body=EV_WAIT[evState()];
     else if(!inMonth.length){
       const nextEv=evs.find(e=>ym(e.start)>S.calMonth),prevEv=[...evs].reverse().find(e=>ym(endOf(e))<S.calMonth);
       const filtered=S.q||S.genres.size;
@@ -277,8 +284,8 @@ function setView(v){
 $("viewSeg").addEventListener("click",e=>{const b=e.target.closest("[data-view]");if(b)setView(b.dataset.view)});
 $("calView").addEventListener("click",e=>{
   const c=e.target.closest("[data-cal]");
-  if(c){const a=c.dataset.cal;if(a==="today"){S.calMonth=ym(today());S.sel=today()}else{S.calMonth=monthAdd(S.calMonth,a==="prev"?-1:1);S.sel=""}renderCal();return}
-  const g=e.target.closest("[data-cal-go]");if(g){S.calMonth=g.dataset.calGo;S.sel="";renderCal();return}
+  if(c){const a=c.dataset.cal;if(a==="today"){S.calMonth=ym(today());S.sel=today()}else{S.calMonth=monthAdd(S.calMonth,a==="prev"?-1:1);S.sel=""}renderFilters();renderCal();return}
+  const g=e.target.closest("[data-cal-go]");if(g){S.calMonth=g.dataset.calGo;S.sel="";renderFilters();renderCal();return}
   const d=e.target.closest("[data-day]");
   if(d){S.sel=d.dataset.day;renderCal();
     if(matchMedia("(max-width:900px)").matches){const p=$("dayPanel"),r=p.getBoundingClientRect();if(r.top>innerHeight-120)p.scrollIntoView({behavior:reduced()?"auto":"smooth",block:"start"})}}
@@ -318,7 +325,8 @@ const eventUrl=id=>`${location.origin}${location.pathname}?e=${encodeURIComponen
 const SITE=typeof CFG.siteOrigin==="string"&&/^https:\/\/[^/]+$/i.test(CFG.siteOrigin.trim())?CFG.siteOrigin.trim():"";
 const shareUrl=id=>SITE?`${SITE}/events/s/${encodeURIComponent(id)}`:location.protocol.startsWith("http")?`${location.origin}/events/s/${encodeURIComponent(id)}`:eventUrl(id);
 function setUrl(id){try{history.replaceState(null,"",id?eventUrl(id):location.pathname)}catch(_){}}
-function openDetail(id){S.open=id;S.confirm=false;$("detailScrim").hidden=false;renderDetail();if(S.events.has(id))setUrl(id)}
+// 다른 행사를 열면 맨 위부터. 열려 있는 같은 행사이거나 keep(수정 요청 창에서 돌아옴)이면 보던 자리 그대로
+function openDetail(id,keep){const el=$("detailScrim"),same=keep||(!el.hidden&&S.open===id);S.open=id;S.confirm=false;el.hidden=false;renderDetail();if(!same)toTop(el);if(S.events.has(id))setUrl(id)}
 function closeDetail(){S.open=null;S.confirm=false;closeSheet("detailScrim");setUrl(null)}
 let deepLinked=false;
 function openDeepLink(){
@@ -345,14 +353,19 @@ function absUrl(u){try{return new URL(u,SITE?SITE+"/events/":location.href).href
 function shareImage(e){return e.flyer?e.flyer:(DEFAULT_POSTER?absUrl(DEFAULT_POSTER):"")}
 function shareText(e){return `${md(e.start)} ${wd(e.start)}${e.time?" "+e.time:""}${e.venue?" · "+e.venue:""}`}
 let shareEvent=null;
+/* 앱에서는 카카오 단추를 쓰지 않는다. 카카오 JavaScript 키는 등록한 웹 주소에서만 되고(아니면 오류 4019),
+   iOS 앱의 주소(capacitor://)는 등록할 수 있는 꼴이 아니다. 대신 휴대폰 공유 창으로 넘긴다 — 카카오톡도 거기 나온다.
+   안드로이드 웹뷰에는 navigator.share 가 없어 @capacitor/share 를 쓴다 */
+const KAKAO_SHARE=!!KAKAO_KEY&&!SITE;
+const sharePlugin=()=>SITE?window.Capacitor?.Plugins?.Share:null;
 function openShare(e){
   shareEvent=e;
   $("shareTitle").textContent=e.title;$("shareMeta").textContent=shareText(e);
   $("shareUrl").value=shareUrl(e.id);$("copyBtn").textContent="복사";
-  $("kakaoShareBtn").hidden=!KAKAO_KEY;
-  $("nativeShareBtn").hidden=!navigator.share;
-  $("shareHint").hidden=!!KAKAO_KEY;
-  openSheet("shareScrim");if(KAKAO_KEY)loadKakao().catch(()=>{});
+  $("kakaoShareBtn").hidden=!KAKAO_SHARE;
+  $("nativeShareBtn").hidden=!(sharePlugin()||navigator.share);if(SITE)$("nativeShareBtn").textContent="카카오톡·다른 앱으로 공유";
+  $("shareHint").hidden=KAKAO_SHARE;
+  openSheet("shareScrim");if(KAKAO_SHARE)loadKakao().catch(()=>{});
 }
 async function copyShareUrl(){
   const v=$("shareUrl").value;
@@ -369,8 +382,11 @@ async function kakaoShare(){
   }catch(err){toast("카카오톡 공유를 열지 못했어요. 링크를 복사해서 보내주세요")}
 }
 async function nativeShare(){
-  const e=shareEvent;if(!e||!navigator.share)return;
-  try{await navigator.share({title:e.title,text:`${e.title} · ${shareText(e)}`,url:shareUrl(e.id)})}catch(_){}
+  const e=shareEvent,plugin=sharePlugin();if(!e||!(plugin||navigator.share))return;
+  const o={title:e.title,text:`${e.title} · ${shareText(e)}`,url:shareUrl(e.id)};
+  if(!plugin){try{await navigator.share(o)}catch(_){}return}
+  try{await plugin.share({...o,dialogTitle:"공유하기"})}
+  catch(err){if(!/cancel|in progress/i.test(err?.message||""))toast("공유 창을 열지 못했어요. 링크를 복사해서 보내주세요")}
 }
 
 function renderReview(){
@@ -403,7 +419,8 @@ function renderReview(){
 const badUrl=u=>!!u&&!/^https?:\/\/[^\s\/?#]/i.test(u);   // https:// 만 쓴 것도 링크가 아니다
 function setStatus(m,retry){const el=$("status");if(m){el.innerHTML=esc(m)+(retry?' <button type="button" class="pill kr" id="retryBtn">다시 시도</button>':"");el.hidden=false}else el.hidden=true}
 let tT;function toast(m,ms=2800){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,ms)}
-function openSheet(id){$(id).hidden=false}
+const toTop=el=>{const s=el.querySelector(".sheet");if(s)s.scrollTop=0};   // 숨긴 창은 지난번에 내린 자리를 기억한다
+function openSheet(id){const el=$(id),was=el.hidden;el.hidden=false;if(was)toTop(el)}
 function closeSheet(id){$(id).hidden=true;setTimeout(()=>askJoin(),0)}   // 미뤄 둔 가입 안내가 있으면 창이 다 닫힌 뒤에
 
 /* ---------- data ---------- */
@@ -680,7 +697,7 @@ function openEditReq(id){
   $("r-pending").hidden=!S.myEdits.has(id);
   closeDetail();openSheet("editReqScrim");setTimeout(()=>$("r-title").focus(),30);
 }
-function closeEditReq(){closeSheet("editReqScrim");const id=S.reqFor;S.reqFor=null;if(id&&S.events.has(id))openDetail(id)}
+function closeEditReq(){closeSheet("editReqScrim");const id=S.reqFor;S.reqFor=null;if(id&&S.events.has(id))openDetail(id,true)}
 async function loadMyEdits(){
   const uid=S.user?.id;if(!API||!uid||S.isAdmin){S.myEdits=new Set();return}
   let data;try{data=await api("GET","/me/edit-requests")}catch(_){return}
@@ -922,7 +939,7 @@ function renderCrew(){
     .sort((a,b)=>a.start.localeCompare(b.start)||(a.time||"99").localeCompare(b.time||"99"));
   const head=`<div class="crew-h"><b>이번 주 개미지옥 동선</b><span>${md(ws)} – ${md(we)}</span></div>`;
   if(canSeeCrew()){
-    if(!S.loaded){box.innerHTML="";return}
+    if(evState()!=="ready"){box.innerHTML="";return}
     if(!list.length){box.innerHTML=`<section class="crew" aria-label="이번 주 개미지옥 동선">${head}<div class="crew-empty">이번 주는 아직 조용해요. 가고 싶은 행사에 갈래요를 눌러 보세요.</div></section>`;return}
     box.innerHTML=`<section class="crew" aria-label="이번 주 개미지옥 동선">${head}${list.map(e=>{
       const d=e.start<ws?ws:e.start,n=countOf(e.id);
