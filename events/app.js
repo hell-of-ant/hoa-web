@@ -412,9 +412,9 @@ async function loadEvents(){
   let data;
   try{data=await api("GET","/events",{auth:false})}
   catch(_){S.loadFailed=true;setStatus("일정을 불러오지 못했어요.",true);S.loaded=true;render();return}
-  S.loadFailed=false;S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
+  S.loadFailed=false;S.gotEvents=true;S.events=new Map(data.map(r=>[r.id,fromRow(r)]));S.loaded=true;setStatus("");render();openDeepLink();
   if(S.resumeEdit&&S.events.has(S.resumeEdit)){const id=S.resumeEdit;S.resumeEdit=null;openEditReq(id)}
-  if(S.resumeReport&&S.events.has(S.resumeReport)){const id=S.resumeReport;S.resumeReport=null;openReport("event",id)}
+  if(S.resumeReport){const id=S.resumeReport;S.resumeReport=null;if(S.events.has(id))openReport("event",id);else askJoin()}   // 없는 행사면 잊는다. 남겨 두면 가입 안내가 막힌다
 }
 /* 앱에는 새로고침이 없다. 목록을 못 받았으면 다시 시도 단추를 누르거나, 인터넷이 다시 되거나, 화면으로 돌아올 때 다시 받는다 */
 function retryEvents(){if(S.loadFailed&&!document.hidden){S.loadFailed=false;setStatus("일정을 다시 불러오는 중이에요…");loadEvents();loadCounts()}}
@@ -431,19 +431,20 @@ async function loadPending(){
 /* 로그인 알림은 로그인할 때뿐 아니라 화면으로 돌아올 때마다 온다. 같은 사람이면 가진 정보를 그대로 두고 새로 받은 것만 바꾼다 */
 async function refreshAuth(session){
   const user=session?.user||null;
-  const fresh=user?.id!==S.user?.id;if(fresh)forgetAccount();
+  if(user?.id!==S.user?.id){forgetAccount();S.fresh=!!user}
   S.user=user;
   await loadMe();
   if(S.user!==user)return;   // 기다리는 사이 로그아웃했거나 더 새로운 알림이 왔다
   if(S.justLoggedIn&&S.user){S.justLoggedIn=false;toast(!S.meOk?"로그인했지만 내 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요":S.isAdmin?"운영진으로 로그인했어요":"로그인했어요")}
-  runAfterLogin();askJoin(fresh);
+  runAfterLogin();askJoin();S.fresh=false;
   render();await Promise.all([loadPending(),loadAttendance(),loadMyEdits()]);
 }
 
 /* 가입 창은 로그인하고 한 번만 저절로 띄운다(또 띄우면 쓰던 내용이 지워진다). 다른 창이 열려 있으면 다 닫힌 뒤로 미룬다.
-   방금 로그인했을 때(fresh)만 행사 창 위에 띄운다 — 행사 창에서 갈래요를 누르고 로그인한 손님이 바로 가입하게 */
-function askJoin(fresh){
-  if(!S.user||!S.meOk||!S.canJoin||S.member||S.joinAsked||S.resumeReport||document.querySelector(".scrim:not([hidden])"+(fresh?":not(#detailScrim)":"")))return;
+   방금 로그인했을 때(S.fresh)만 행사 창 위에 띄운다 — 행사 창에서 갈래요를 누르고 로그인한 손님이 바로 가입하게.
+   알림이 겹치면 앞 알림은 중간에 그만두므로, 알림마다 따지지 않고 계정이 바뀔 때 켜서 끝까지 간 알림이 끈다 */
+function askJoin(){
+  if(!S.user||!S.meOk||!S.canJoin||S.member||S.joinAsked||S.resumeReport||document.querySelector(".scrim:not([hidden])"+(S.fresh?":not(#detailScrim)":"")))return;
   openJoin();
 }
 
@@ -451,7 +452,7 @@ function askJoin(fresh){
 function forgetAccount(){
   if(S.user)["meScrim","peopleScrim","joinScrim","reviewScrim"].forEach(closeSheet);
   $("meBody").innerHTML=$("peopleBody").innerHTML="";
-  Object.assign(S,{member:null,isSocial:false,canJoin:false,provider:"",termsOk:undefined,meOk:false,joinAsked:false,isAdmin:false,adminName:"",blocks:null,adminMembers:null,
+  Object.assign(S,{member:null,isSocial:false,canJoin:false,provider:"",termsOk:undefined,meOk:false,joinAsked:false,fresh:false,resumeEdit:null,resumeReport:null,isAdmin:false,adminName:"",blocks:null,adminMembers:null,
     pending:[],edits:[],reports:null,att:new Map(),myAtt:new Set(),myEdits:new Set()});
 }
 
@@ -890,7 +891,7 @@ function requestAdd(){
 }
 function runAfterLogin(){
   let a=null;try{a=sessionStorage.getItem(AFTER_KEY)}catch(_){}
-  if(a&&a.startsWith("report:")&&S.user){try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}const id=a.slice(7);if(S.events.has(id))openReport("event",id);else S.resumeReport=id;return}
+  if(a&&a.startsWith("report:")&&S.user){try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}const id=a.slice(7);if(S.events.has(id))openReport("event",id);else if(!S.gotEvents)S.resumeReport=id;return}
   if(a&&a.startsWith("edit:")&&isMember()){try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}const id=a.slice(5);if(S.events.has(id))openEditReq(id);else S.resumeEdit=id;return}
   if(a!=="add"||!S.member||S.member.status!=="member")return;
   try{sessionStorage.removeItem(AFTER_KEY)}catch(_){}

@@ -47,7 +47,7 @@ async function open(answer = {}) {
   const auth = { getSession: async () => ({ data: { session: s.session } }), onAuthStateChange: (f) => { notify = f }, signOut: async () => s.login(null) }
   const window = Object.assign(win, { HOA_CONFIG: { apiBase: 'https://api.example', supabaseUrl: 'x', supabaseAnonKey: 'x', termsVersion: 'v' }, supabase: { createClient: () => ({ auth }) } })
   const location = { origin: 'https://site.example', pathname: '/events/', search: '', hash: '', protocol: 'https:', href: 'https://site.example/events/' }
-  vm.runInNewContext(source, { window, document: doc, location, history: { replaceState() {} }, navigator: {}, localStorage: store(), sessionStorage: store(), fetch, URLSearchParams, URL, HTMLImageElement: class {}, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: (f) => f(), scrollY: 0, innerHeight: 800, matchMedia: () => ({ matches: true }), addEventListener: (n, f) => win.addEventListener(n, f) })
+  vm.runInNewContext(source, { window, document: doc, location, history: { replaceState() {} }, navigator: {}, localStorage: store(), sessionStorage: (s.store = store()), fetch, URLSearchParams, URL, HTMLImageElement: class {}, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, requestAnimationFrame: (f) => f(), scrollY: 0, innerHeight: 800, matchMedia: () => ({ matches: true }), addEventListener: (n, f) => win.addEventListener(n, f) })
   // 로그인 알림 한 번. 화면으로 돌아올 때도 같은 알림이 온다
   s.login = async (u, ms) => { s.session = u && { user: u, access_token: u.id }; notify('SIGNED_IN', s.session); await wait(ms) }
   s.shown = (id) => !$(id).hidden
@@ -136,4 +136,22 @@ test('https:// 만 쓴 링크는 보내지 않는다', async () => {
 })
 test('행사 창에서 갈래요를 누르고 로그인한 새 손님에게는 바로 가입 창이 뜬다', async () => {
   const s = await open(newcomer); await s.openEvent(); await s.login(user('a')); assert.ok(s.shown('detailScrim')); assert.ok(s.shown('joinScrim'))
+})
+test('로그인 알림이 겹쳐도 행사 창에서 로그인한 새 손님에게 가입 창이 한 번 뜬다', async () => {
+  for (const at of [0, 10, 30, 60]) {   // /me 는 40ms 뒤에 온다. 마지막은 그 뒤에 온 복귀 알림
+    const s = await open({ 'GET /me': (id) => new Promise((r) => setTimeout(() => r(newcomer['GET /me'](id)), 40)) }); await s.openEvent()
+    let opened = 0, hidden = true; Object.defineProperty(s.$('joinScrim'), 'hidden', { get: () => hidden, set: (v) => { if (hidden && !v) opened++; hidden = v } })
+    await s.login(user('a'), at); if (at > 40) s.$('j-nick').value = '쓰던 이름'
+    await s.login(user('a'), 60); assert.ok(s.shown('joinScrim'), `${at}ms`); if (at > 40) assert.equal(s.$('j-nick').value, '쓰던 이름')
+    s.$('joinLater').onclick(); await s.login(user('a'), 60); assert.equal(opened, 1, `${at}ms`)
+  }
+})
+test('로그인할 때 내 정보를 못 받았으면, 나중에 돌아올 때는 행사 창 위에 가입 창을 띄우지 않는다', async () => {
+  const s = await open({ 'GET /me': () => [502, {}] }); await s.login(user('a')); await s.openEvent(); Object.assign(s.answer, newcomer); await s.login(user('a')); assert.ok(!s.shown('joinScrim'))
+})
+test('신고하려던 행사를 못 찾거나 로그아웃하면, 이어 할 신고가 가입 안내를 막지 않는다', async () => {
+  const start = async (events) => { const s = await open({ ...newcomer, 'GET /events': events }); s.store.setItem('hoa_after_login', 'report:gone'); await s.login(user('a')); return s }
+  const gone = await start(() => [200, [EVENT]]); assert.ok(gone.shown('joinScrim'), '목록에 없는 행사')
+  let send; const slow = await start(() => new Promise((r) => { send = () => r([200, [EVENT]]) })); assert.ok(!slow.shown('joinScrim')); send(); await wait(); assert.ok(slow.shown('joinScrim'), '목록이 늦게 옴')
+  const s = await start(() => null); await s.login(null); await s.login(user('b')); assert.ok(s.shown('joinScrim'), '다음 계정')
 })
