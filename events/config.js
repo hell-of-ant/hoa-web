@@ -17,7 +17,7 @@ window.HOA_CONFIG = {
   instagram: "hoa__official",
   defaultPoster: "default-poster.png",
   // 소셜 로그인 버튼 순서. Supabase 에서 켠 것만 넣으세요(예: ["kakao","google","apple"])
-  authProviders: ["kakao"],
+  authProviders: ["kakao","apple"],
   // 이용 규칙(terms.html) 판 이름. 서버가 아는 판과 같아야 동의가 저장돼요. 규칙을 크게 고치면 서버와 함께 바꾸세요
   termsVersion: "2026-12-23"
 };
