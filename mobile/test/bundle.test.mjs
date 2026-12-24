@@ -18,6 +18,18 @@ test('앱 묶음에는 롤링페이퍼로 가는 길이 없고 규칙 페이지�
   assert.match(read('../events/index.html'), /id="rpPop"[\s\S]*id="rpFab"/)
 })
 
+test('앱 첫 화면은 바깥 서버를 기다리지 않는다', () => {
+  execFileSync(process.execPath, [fileURLToPath(at('scripts/copy-web.mjs'))])
+  assert.ok(existsSync(at('www/events/supabase.js')))
+  for (const f of ['www/index.html', ...readdirSync(at('www/events')).filter((f) => f.endsWith('.html')).map((f) => `www/events/${f}`)]) {
+    const html = read(f)
+    assert.doesNotMatch(html, /<script[^>]+src="https?:/, f)
+    for (const l of html.match(/<link rel="stylesheet" href="https?:[^>]+>/g) ?? []) assert.match(l, /media="print" onload=/, f)
+  }
+  // 웹은 그대로다
+  assert.match(read('../events/index.html'), /cdn\.jsdelivr\.net\/npm\/@supabase/)
+})
+
 test('규칙 판 이름이 규칙 페이지와 설정에서 같다', () => {
   const v = read('../events/config.js').match(/termsVersion: "([^"]+)"/)[1]
   assert.ok(read('../events/terms.html').includes(`판 ${v}<`))

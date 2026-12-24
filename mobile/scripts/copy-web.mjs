@@ -13,6 +13,7 @@
 //   - 앱 출처는 capacitor://localhost(iOS)·https://localhost(안드로이드)라 공유 링크를 location.origin
 //     으로 만들면 깨진다 → config.js 에 siteOrigin(웹 사이트 주소)을 붙인다. 웹 config.js 는 그대로다.
 //   - 크리스마스 롤링페이퍼는 웹에만 있다. 앱 묶음에서는 화면 파일과 index.html 의 rp:start~rp:end 를 뺀다.
+//   - 바깥 서버가 느리면 첫 화면이 검게 멈춘다 → 로그인 도구는 묶음에 넣고 구글 글꼴은 기다리지 않는다.
 //   - API 주소(config.js apiBase)는 이미 절대 주소라 앱에서도 그대로 쓴다.
 import { cpSync, readdirSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -65,6 +66,27 @@ for (const [page, script] of [['index.html', 'app.js']]) {
     process.exit(1)
   }
   writeFileSync(file, before.replace(tag, `<script src="app-auth.js"></script>\n<script src="app-back.js"></script>\n${tag}`))
+}
+
+// 첫 화면이 바깥 서버를 기다리지 않게 한다(웹은 그대로)
+//   - 로그인 도구(supabase-js)는 앱 묶음에 넣은 파일로 — 판은 웹이 부르는 것과 같아야 한다
+//   - 구글 글꼴은 기다리지 않고, 받아지면 그때 바꾼다
+{
+  const lib = join(here, '..', 'node_modules', '@supabase', 'supabase-js')
+  const version = JSON.parse(readFileSync(join(lib, 'package.json'), 'utf8')).version
+  const cdn = `<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@${version}/dist/umd/supabase.js"></script>`
+  const index = join(out, 'events', 'index.html')
+  const before = readFileSync(index, 'utf8')
+  if (before.split(cdn).length !== 2) {
+    console.error(`events/index.html 의 supabase-js 판이 mobile/package.json(${version})과 다름`)
+    process.exit(1)
+  }
+  cpSync(join(lib, 'dist', 'umd', 'supabase.js'), join(out, 'events', 'supabase.js'))
+  writeFileSync(index, before.replace(cdn, '<script src="supabase.js"></script>'))
+  for (const f of readdirSync(join(out, 'events')).filter((f) => f.endsWith('.html'))) {
+    const file = join(out, 'events', f)
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/[^"]+"/g, `$& media="print" onload="this.media='all'"`))
+  }
 }
 
 const html = readFileSync(join(out, 'events', 'index.html'), 'utf8')
