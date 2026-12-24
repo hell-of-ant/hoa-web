@@ -15,11 +15,11 @@ function storage(init = {}) {
 }
 
 // 앱 화면 하나. local 을 넘기면 앱이 꺼졌다 켜진 것처럼 저장값만 이어진다
-function open({ platform = 'android', local = storage(), session = storage(), launchUrl, exchangeError = null, openFails = false } = {}) {
-  const s = { local, session, toasts: [], opened: [], closed: 0, exchanged: [], oauth: [], on: {}, timers: new Map() }
+function open({ platform = 'android', local = storage(), session = storage(), launchUrl, exchangeError = null, openFails = false, document, signedIn = false } = {}) {
+  const s = { local, session, toasts: [], opened: [], outside: [], closed: 0, exchanged: [], oauth: [], on: {}, timers: new Map() }
   let timerId = 0
   const window = {
-    localStorage: local, sessionStorage: session,
+    localStorage: local, sessionStorage: session, document, open: (u) => { s.outside.push(u) },
     Capacitor: {
       isNativePlatform: () => platform !== 'web', getPlatform: () => platform,
       Plugins: {
@@ -32,6 +32,7 @@ function open({ platform = 'android', local = storage(), session = storage(), la
   s.runTimers = () => { const fs = [...s.timers.values()]; s.timers.clear(); fs.forEach((f) => f()) }
   s.auth = window.HOA_APP_AUTH
   const sb = { auth: {
+    getSession: async () => ({ data: { session: signedIn ? {} : null } }),
     signInWithOAuth: async (o) => { s.oauth.push(o); return { data: { url: 'https://auth.example/authorize' }, error: null } },
     exchangeCodeForSession: async (c) => { s.exchanged.push(c); return { error: exchangeError } },
   } }
@@ -124,4 +125,51 @@ test('돌아오는 주소가 안드로이드·iOS 설정과 같다', () => {
   assert.ok(read('android/app/src/main/res/values/strings.xml').includes(`name="custom_url_scheme">${scheme}<`))
   assert.ok(manifest.includes(`android:host="${host}"`) && manifest.includes(`android:path="${path}"`))
   assert.match(read('ios/App/App/Info.plist'), new RegExp(`CFBundleURLSchemes</key>\\s*<array>\\s*<string>${scheme.replaceAll('.', '\\.')}</string>`))
+})
+
+/* ---------- 안드로이드: 로그인이 끝나지 않은 채 돌아왔을 때 ---------- */
+// 창 하나만 흉내 낸 화면. press 는 창 안의 단추, key 는 Esc(뒤로가기도 app-back.js 가 Esc 로 바꿔 보낸다)
+function page() {
+  const d = { on: {}, sheet: null, visibilityState: 'visible', getElementById: (id) => (d.sheet?.id === id ? d.sheet : null),
+    addEventListener: (n, f) => { d.on[n] = f }, body: { appendChild: (e) => { d.sheet = e } },
+    createElement: () => ({ hidden: false, on: {}, setAttribute() {}, addEventListener(n, f) { this.on[n] = f }, querySelector: () => ({ focus() {} }) }) }
+  d.press = (what) => d.sheet.on.click({ target: { closest: () => ({ dataset: { appLogin: what } }) } })
+  d.key = () => { let stopped = false; d.on.keydown({ key: 'Escape', stopImmediatePropagation: () => { stopped = true } }); return stopped }
+  d.shown = () => !!d.sheet && !d.sheet.hidden
+  return d
+}
+const tick = async (s) => { s.runTimers(); await flush(); await flush() }
+
+test('안드로이드: 창을 닫거나 앱 아이콘으로 돌아와 끝나지 않았으면 다시 할 길을 보여 준다', async () => {
+  for (const back of [(s) => s.on.browserFinished(), (s, d) => d.on.visibilitychange()]) {
+    const d = page(), s = open({ document: d }); await s.auth.login('kakao'); back(s, d); await tick(s)
+    assert.ok(d.shown()); assert.deepEqual(s.toasts, []); assert.match(d.sheet.innerHTML, /카카오계정과 비밀번호/)
+    assert.ok(d.key()); assert.ok(!d.shown()); assert.ok(!d.key())   // 창이 없으면 Esc 를 가로채지 않는다
+    d.on.visibilitychange(); await tick(s); assert.ok(!d.shown())     // 한 번 시작한 로그인에 한 번만
+  }
+})
+test('안드로이드: 인터넷 앱으로 다시 열어 로그인을 마친다', async () => {
+  const d = page(), s = open({ document: d, session: storage({ hoa_after_login: 'edit:1' }) }); await s.auth.login('kakao')
+  s.on.browserFinished(); await tick(s); d.press('outside'); await flush(); await flush()
+  assert.ok(!d.shown()); assert.deepEqual(s.outside, ['https://auth.example/authorize']); assert.equal(s.opened.length, 1); assert.equal(s.oauth[1].provider, 'kakao')
+  d.on.visibilitychange(); await tick(s); assert.ok(d.shown())        // 이번에도 못 마치고 돌아옴
+  s.on.appUrlOpen({ url: CB + '?code=ok' }); await flush()           // 늦게 끝나면 안내를 거둔다
+  assert.ok(!d.shown()); assert.deepEqual(s.exchanged, ['ok']); assert.deepEqual(s.toasts, [])
+})
+test('안드로이드: 다시 시도는 처음 방법으로, 앱이 꺼졌다 켜져도 이어 할 일을 잃지 않는다', async () => {
+  const a = open({ document: page(), session: storage({ hoa_after_login: 'edit:1' }) }); await a.auth.login('kakao')
+  const d = page(), b = open({ document: d, local: a.local }); await tick(b); assert.ok(d.shown())
+  d.press('again'); await flush(); await flush(); assert.equal(b.opened.length, 1); assert.deepEqual(b.outside, [])
+  assert.equal(b.session.getItem('hoa_after_login'), 'edit:1')
+})
+test('안드로이드: 제대로 돌아왔거나, 이미 로그인했거나, 오래된 일이면 안내하지 않는다', async () => {
+  let d = page(), s = open({ document: d }); await s.auth.login('kakao')
+  s.on.browserFinished(); d.on.visibilitychange(); s.on.appUrlOpen({ url: CB + '?code=a' }); await tick(s); assert.ok(!d.shown())
+  d = page(); s = open({ document: d, signedIn: true }); await s.auth.login('kakao'); s.on.browserFinished(); await tick(s); assert.ok(!d.shown())
+  d = page(); s = open({ document: d, local: storage({ hoa_app_login: JSON.stringify({ at: Date.now() - 16 * 60e3 }) }) }); await tick(s); assert.ok(!d.shown())
+  d = page(); s = open({ document: d }); await tick(s); assert.ok(!d.shown())
+})
+test('iOS 는 예전 그대로 취소를 알리기만 한다', async () => {
+  const d = page(), s = open({ platform: 'ios', document: d }); await s.auth.login('kakao'); s.on.browserFinished(); await tick(s)
+  assert.deepEqual(s.toasts, ['로그인을 취소했어요']); assert.equal(d.sheet, null); assert.deepEqual(d.on, {})
 })

@@ -56,6 +56,62 @@ function putSession(o) {
 
 let sb = null, toast = () => {}, cancelTimer = 0;
 
+/* 안드로이드: 로그인이 끝나지 않은 채 앱으로 돌아왔을 때 다시 할 길을 보여 준다.
+ * 로그인 창(Custom Tab)에서 카카오톡으로 넘어가면 흰 화면으로 남거나, 앱 아이콘을 눌러 돌아올 때 창이 사라지는 일이
+ * 있다(launchMode singleTask). 원인이 기기·브라우저마다 달라, 로그인 창 대신 인터넷 앱으로 여는 길을 함께 준다. */
+const ANDROID = cap.getPlatform() === 'android', SHEET = 'appLoginScrim';
+const HELP = {
+  kakao: '흰 화면에서 멈췄다면 [인터넷 앱에서 로그인]을 눌러 주세요. 그래도 안 되면 노란 [카카오톡으로 로그인] 단추 대신, 그 아래 칸에 카카오계정과 비밀번호를 넣어 주세요.',
+  other: '화면이 멈췄다면 [인터넷 앱에서 로그인]을 눌러 주세요.',
+};
+const sheet = () => w.document && w.document.getElementById(SHEET);
+function hideSheet() { const el = sheet(); if (!el || el.hidden) return false; el.hidden = true; return true; }
+function showSheet(provider) {
+  let el = sheet();
+  if (!el) {
+    el = w.document.createElement('div'); el.id = SHEET; el.className = 'scrim';
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-app-login]'); if (!b) return;
+      const what = b.dataset.appLogin, p = read(PENDING_KEY) || {};
+      hideSheet(); if (what === 'close') return;
+      putSession(p.session);
+      start(p.provider || 'kakao', what === 'outside').then(({ error }) => { if (error) toast('로그인을 시작하지 못했어요. 잠시 후 다시 시도해 주세요'); });
+    });
+    w.document.body.appendChild(el);
+  }
+  el.innerHTML = `<div class="sheet small done" role="dialog" aria-modal="true" aria-labelledby="appLoginTitle"><h2 id="appLoginTitle">로그인이 끝나지 않았어요</h2><p>${HELP[provider] || HELP.other}</p>
+    <button class="pill solid kr" type="button" data-app-login="outside">인터넷 앱에서 로그인</button><button class="pill kr" type="button" data-app-login="again">처음 방법으로 다시 시도</button><button class="pill kr" type="button" data-app-login="close">닫기</button></div>`;
+  el.hidden = false; el.querySelector('button').focus();
+}
+/* 제대로 끝났으면 돌아온 주소가 곧 와서 기록이 지워진다. 잠깐 기다려도 남아 있으면 끝나지 않은 것 */
+function checkUnfinished() {
+  clearTimeout(cancelTimer);
+  cancelTimer = setTimeout(async () => {
+    const p = read(PENDING_KEY); if (!p) return;
+    if (!ANDROID || !w.document) { toast('로그인을 취소했어요'); return; }
+    if (p.asked || !(Date.now() - p.at < MAX_AGE)) return;
+    try { if ((await sb.auth.getSession()).data.session) return; } catch (_) {}   // 그 사이 이메일 등으로 로그인함
+    const now = read(PENDING_KEY); if (!now || now.at !== p.at) return;
+    write(PENDING_KEY, { ...p, asked: true });   // 기록은 남긴다 — 늦게라도 로그인을 마치고 돌아올 수 있다
+    showSheet(p.provider);
+  }, CANCEL_WAIT);
+}
+
+/* outside: 로그인 창 대신 휴대폰의 인터넷 앱(기본 브라우저)으로 연다. 앱 밖 주소라 Capacitor 가 넘겨준다. 돌아오는 길은 같다 */
+async function start(provider, outside) {
+  try {
+    const options = { redirectTo: REDIRECT, skipBrowserRedirect: true };
+    // 시스템 브라우저에 구글 로그인이 남아 있어, 로그아웃 뒤에도 다른 계정을 고를 수 있게 한다
+    if (provider === 'google') options.queryParams = { prompt: 'select_account' };
+    const { data, error } = await sb.auth.signInWithOAuth({ provider, options });
+    if (error) return { error };
+    clearTimeout(cancelTimer);
+    write(PENDING_KEY, { at: Date.now(), provider, session: takeSession() });
+    if (outside) w.open(data.url, '_blank'); else await Browser.open({ url: data.url });
+    return { error: null };
+  } catch (error) { write(PENDING_KEY, null); return { error }; }
+}
+
 async function handleReturn(url) {
   const r = parseReturn(url);
   if (!r) return;
@@ -64,7 +120,7 @@ async function handleReturn(url) {
   if (!pending || seen.includes(url)) return;
   write(PENDING_KEY, null);
   write(SEEN_KEY, [url, ...seen].slice(0, 5));
-  clearTimeout(cancelTimer);
+  clearTimeout(cancelTimer); hideSheet();
   // iOS 는 로그인 창이 저절로 닫히지 않는다. 안드로이드는 앱으로 돌아오며 닫히고, 여기서 또 부르면 빈 창이 남을 수 있다
   if (cap.getPlatform() === 'ios') { try { await Browser.close(); } catch (_) {} }
   if (r.error || r.errorCode || !r.code) { toast(errorText(r)); return; }
@@ -86,26 +142,19 @@ w.HOA_APP_AUTH = {
     sb = opts.sb; toast = opts.toast || toast;
     App.addListener('appUrlOpen', (e) => { handleReturn(e && e.url); });
     Browser.addListener('browserFinished', () => {
-      clearTimeout(cancelTimer);
       // 기록은 지우지 않는다 — 안드로이드는 창을 작게 접어도 이 알림이 와서, 이어서 로그인할 수 있다
-      cancelTimer = setTimeout(() => { if (read(PENDING_KEY)) toast('로그인을 취소했어요'); }, CANCEL_WAIT);
+      checkUnfinished();
     });
+    if (ANDROID && w.document) {
+      // 앱 아이콘으로 돌아오면 로그인 창이 닫혔다는 알림이 오지 않는다. 앱이 꺼졌다 켜진 때도 본다
+      w.document.addEventListener('visibilitychange', () => { if (w.document.visibilityState === 'visible' && read(PENDING_KEY)) checkUnfinished(); });
+      w.document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hideSheet()) e.stopImmediatePropagation(); }, true);
+      if (read(PENDING_KEY)) checkUnfinished();
+    }
     Promise.resolve(App.getLaunchUrl()).then((r) => handleReturn(r && r.url)).catch(() => {});
   },
 
   /* signInWithOAuth 와 같은 모양({error})으로 돌려준다 */
-  async login(provider) {
-    try {
-      const options = { redirectTo: REDIRECT, skipBrowserRedirect: true };
-      // 시스템 브라우저에 구글 로그인이 남아 있어, 로그아웃 뒤에도 다른 계정을 고를 수 있게 한다
-      if (provider === 'google') options.queryParams = { prompt: 'select_account' };
-      const { data, error } = await sb.auth.signInWithOAuth({ provider, options });
-      if (error) return { error };
-      clearTimeout(cancelTimer);
-      write(PENDING_KEY, { at: Date.now(), session: takeSession() });
-      await Browser.open({ url: data.url });
-      return { error: null };
-    } catch (error) { write(PENDING_KEY, null); return { error }; }
-  },
+  login: (provider) => start(provider, false),
 };
 })(window);

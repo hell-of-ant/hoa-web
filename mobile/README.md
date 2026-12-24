@@ -5,7 +5,7 @@
 - `capacitor.config.json` — 앱 ID·이름·묶을 폴더(`www`)
 - `scripts/copy-web.mjs` — `../events` 를 `www/` 로 복사(앱 첫 화면 `www/index.html`, 공유 링크용 `siteOrigin` 추가). 웹 파일은 고치지 않습니다. 크리스마스 롤링페이퍼는 웹에만 있어 앱 묶음에서는 뺍니다(`index.html` 의 `<!--rp:start-->`\~`<!--rp:end-->` 와 `rp.*` 파일)
 - `scripts/check-release.mjs` — Apple 로그인을 켰는데 방침에 채우지 않은 노란 칸이 있으면 멈춥니다. 앱은 `copy:web` 이 부르고, 웹은 배포 전에 저장소 맨 위에서 `node mobile/scripts/check-release.mjs` 로 확인합니다
-- `web/app-auth.js` — 앱 전용 로그인. `copy:web` 이 앱 묶음에만 넣습니다
+- `web/app-auth.js` — 앱 전용 로그인. `copy:web` 이 앱 묶음에만 넣습니다. 안드로이드에서 로그인이 끝나지 않은 채 앱으로 돌아오면 "인터넷 앱에서 로그인 / 다시 시도" 안내를 띄웁니다
 - `ios/` — Xcode 프로젝트(Swift Package Manager, `pod install` 필요 없음)
 - `android/` — Gradle 프로젝트
 - `www/`·`node_modules/`·`ios/App/App/public`·`android/app/src/main/assets/public` 은 만들어지는 파일이라 저장소에 없습니다
