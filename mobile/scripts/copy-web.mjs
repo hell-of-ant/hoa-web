@@ -3,6 +3,7 @@
 // 앱 안 구조
 //   www/events/*      웹 events/ 에서 롤링페이퍼를 뺀 것(+ config.js 끝에 siteOrigin 한 줄, 화면에 app-auth.js 한 줄)
 //   www/events/app-auth.js   앱 전용 로그인(mobile/web/app-auth.js) — 웹 사이트에는 없다
+//   www/events/app-back.js   안드로이드 뒤로가기(mobile/web/app-back.js) — 웹 사이트에는 없다
 //   www/index.html    events/index.html 에 <base href="/events/"> 를 넣은 사본 — 앱 첫 화면
 //
 // 왜 이렇게 하나
@@ -53,8 +54,8 @@ appendFileSync(
   `\n/* 앱 묶음 전용(mobile/scripts/copy-web.mjs 가 붙임) — 공유 링크를 웹 주소로 */\nwindow.HOA_CONFIG.siteOrigin = ${JSON.stringify(SITE_ORIGIN)};\n`,
 )
 
-// 앱 전용 로그인 모듈을 화면 스크립트(app.js) 바로 앞에 넣는다
-cpSync(join(here, '..', 'web', 'app-auth.js'), join(out, 'events', 'app-auth.js'))
+// 앱 전용 모듈(로그인·뒤로가기)을 화면 스크립트(app.js) 바로 앞에 넣는다
+for (const f of ['app-auth.js', 'app-back.js']) cpSync(join(here, '..', 'web', f), join(out, 'events', f))
 for (const [page, script] of [['index.html', 'app.js']]) {
   const file = join(out, 'events', page)
   const before = readFileSync(file, 'utf8')
@@ -63,7 +64,7 @@ for (const [page, script] of [['index.html', 'app.js']]) {
     console.error(`events/${page} 에서 ${tag} 자리를 찾지 못해 app-auth.js 를 넣지 못함`)
     process.exit(1)
   }
-  writeFileSync(file, before.replace(tag, `<script src="app-auth.js"></script>\n${tag}`))
+  writeFileSync(file, before.replace(tag, `<script src="app-auth.js"></script>\n<script src="app-back.js"></script>\n${tag}`))
 }
 
 const html = readFileSync(join(out, 'events', 'index.html'), 'utf8')
