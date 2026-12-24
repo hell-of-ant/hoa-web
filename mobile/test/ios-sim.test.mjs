@@ -23,7 +23,8 @@ test('앱에서는 카카오 단추 대신 휴대폰 공유 창으로 넘긴다'
   assert.ok(!s.shown('kakaoShareBtn')); assert.ok(s.shown('nativeShareBtn')); assert.ok(s.shown('shareHint'))
   assert.match(s.$('nativeShareBtn').textContent, /카카오톡/)
   await s.$('nativeShareBtn').onclick()
-  assert.equal(sent.length, 1); assert.equal(sent[0].url, 'https://hell-of-ant.com/events/s/e1'); assert.match(sent[0].text, /예시 행사/)
+  // 글과 주소를 따로 넘기면 아이폰은 두 덩어리로 넘겨, 하나만 받는 곳(복사 등)에서 주소가 빠진다. 글 끝에 한 번만 붙인다
+  assert.equal(sent.length, 1); assert.equal(sent[0].url, undefined); assert.match(sent[0].text, /^예시 행사 · [^\n]+\nhttps:\/\/hell-of-ant\.com\/events\/s\/e1$/)
 })
 test('공유 창을 닫으면 조용하고, 못 열면 링크 복사를 권한다', async () => {
   for (const [message, want] of [['Share canceled', ''], ['Error sharing item', '링크를 복사']]) {
@@ -115,7 +116,7 @@ test('창을 열자마자 다른 칸을 쓰기 시작하면 커서를 뺏지 않
   const none = { 'GET /me': (id) => [200, { id, is_admin: false, member: null, terms_ok: false }] }
   for (const [scrim, first, show, answer] of [['formScrim', 'f-title', (s) => s.$('addBtn').onclick()], ['editReqScrim', 'r-title', async (s) => { await s.openEvent(); await s.detail('editReqBtn') }], ['joinScrim', 'j-nick', (s) => { s.$('joinLater').onclick(); s.$('meBtn').onclick() }, none]])
     for (const typing of [false, true]) {
-      const s = await open(answer); await s.login(user('a'), 50); let moved = 0; s.$(first).focus = () => { moved++ }
+      const s = await open(answer, { matchMedia: () => ({ matches: false }) }); await s.login(user('a'), 50); let moved = 0; s.$(first).focus = () => { moved++ }
       const other = s.$('other'); other.matches = () => true; s.$(scrim).contains = (e) => e === other
       await show(s); assert.ok(s.shown(scrim), scrim); if (typing) s.doc.activeElement = other
       await wait(60); assert.equal(moved, typing ? 0 : 1, `${scrim} ${typing}`)
@@ -128,4 +129,17 @@ test('일정을 받는 동안에는 건수를 비운다', async () => {
 })
 test('터치 기기의 입력 칸은 모두 16px 이상이다(아이폰이 저절로 확대하지 않게)', () => {
   assert.match(html, /@media \(pointer:coarse\)\{#pick,\.search input,\.field input,\.field textarea,\.copyrow input\{font-size:16px\}\}/)
+})
+
+test('터치 기기에서는 창을 열 때 입력 칸을 잡지 않고 창에 초점을 둔다', async () => {
+  // 누른 칸보다 자동 초점이 먼저 오면 커서가 첫 칸으로 간다. 앱에서는 키보드도 저절로 올라온다
+  const s = await open({}, { matchMedia: (q) => ({ matches: q === '(pointer:coarse)' }) }), sheet = { setAttribute(k, v) { this[k] = v }, focus() { this.on = true } }; await s.login(user('a'), 50)
+  let moved = 0; s.$('f-title').focus = () => { moved++ }; s.$('formScrim').querySelector = () => sheet; s.$('formScrim').contains = () => false
+  await s.$('addBtn').onclick(); assert.ok(s.shown('formScrim')); assert.ok(sheet.on); assert.equal(sheet.tabindex, '-1'); await wait(60); assert.equal(moved, 0)
+})
+test('아이폰의 날짜·시간 칸은 기본 모양을 꺼서 창 너비를 넘지 않는다', () => {
+  // 기본 모양이 켜져 있으면 iOS 가 box-sizing 과 최소 너비를 덮어쓴다(WebKit adjustInputElementButtonStyle). 다른 기기에는 걸리지 않게 iOS 에만 있는 속성으로 가른다
+  assert.match(html, /@supports \(-webkit-touch-callout:none\)\{\.field input:is\(\[type="date"\],\[type="time"\]\)\{-webkit-appearance:none;appearance:none\}/)
+  assert.deepEqual([...html.matchAll(/<div class="field"[^>]*><label[^>]*>[^<]*<\/label><input id="([^"]+)" type="(?:date|time)">/g)].map((m) => m[1]), ['f-start', 'f-end', 'f-time', 'r-start', 'r-end', 'r-time'])
+  assert.equal(html.match(/type="(date|time|month|week|datetime-local)"/g).length, 6 + 2)
 })

@@ -385,7 +385,9 @@ async function nativeShare(){
   const e=shareEvent,plugin=sharePlugin();if(!e||!(plugin||navigator.share))return;
   const o={title:e.title,text:`${e.title} · ${shareText(e)}`,url:shareUrl(e.id)};
   if(!plugin){try{await navigator.share(o)}catch(_){}return}
-  try{await plugin.share({...o,dialogTitle:"공유하기"})}
+  // 앱은 주소를 글 끝에 붙여 하나로 넘긴다. 따로 넘기면 아이폰은 글과 주소를 두 덩어리로 넘겨, 하나만 받는 곳(복사 등)에서 주소가 빠진다.
+  // url 까지 함께 넘기면 안드로이드는 글 뒤에 한 번 더 붙인다. 주소로 시작하는 글은 아이폰이 통째로 주소로 볼 수 있어 끝에 둔다
+  try{await plugin.share({title:o.title,text:`${o.text}\n${o.url}`,dialogTitle:"공유하기"})}
   catch(err){if(!/cancel|in progress/i.test(err?.message||""))toast("공유 창을 열지 못했어요. 링크를 복사해서 보내주세요")}
 }
 
@@ -421,8 +423,14 @@ function setStatus(m,retry){const el=$("status");if(m){el.innerHTML=esc(m)+(retr
 let tT;function toast(m,ms=2800){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(tT);tT=setTimeout(()=>t.hidden=true,ms)}
 const toTop=el=>{const s=el.querySelector(".sheet");if(s)s.scrollTop=0};   // 숨긴 창은 지난번에 내린 자리를 기억한다
 function openSheet(id){const el=$(id),was=el.hidden;el.hidden=false;if(was)toTop(el)}
-/* 창을 열면 첫 칸으로 커서를 옮긴다. 그 사이 손님이 창 안의 다른 칸을 쓰기 시작했으면 뺏지 않는다(글자가 엉뚱한 칸에 들어간다) */
-function focusFirst(scrim,find){setTimeout(()=>{const a=document.activeElement;if(!(a&&a.matches("input,textarea,select")&&$(scrim).contains(a)))find().focus()},30)}
+/* 창을 열면 초점을 창 안으로 옮긴다(키보드·화면 읽기 도구가 창에서 시작하게).
+   마우스를 쓰는 기기는 잠시 뒤 첫 칸에 커서를 둔다. 그 사이 손님이 다른 칸을 쓰기 시작했으면 뺏지 않는다.
+   터치 기기는 첫 칸을 잡지 않고 창 자체에 바로 초점을 둔다. 첫 칸을 잡으면 앱에서 키보드가 저절로 올라오고, 막 누른 칸 대신 첫 칸에 커서가 간다 */
+function focusFirst(scrim,find){
+  const busy=()=>{const a=document.activeElement;return a&&a.matches("input,textarea,select")&&$(scrim).contains(a)};
+  if(!matchMedia("(pointer:coarse)").matches){setTimeout(()=>{if(!busy())find().focus()},30);return}
+  const s=$(scrim).querySelector(".sheet");if(s&&!busy()){s.setAttribute("tabindex","-1");s.focus({preventScroll:true})}
+}
 function closeSheet(id){$(id).hidden=true;setTimeout(()=>askJoin(),0)}   // 미뤄 둔 가입 안내가 있으면 창이 다 닫힌 뒤에
 
 /* ---------- data ---------- */
@@ -529,7 +537,7 @@ function openEmailLogin(admin,after){
   $("loginTitle").textContent=admin?"ADMIN LOGIN":"EMAIL LOGIN";
   $("l-msg").textContent=admin?"운영진 계정의 이메일과 비밀번호를 입력해 주세요.":`이메일 계정을 받은 분만 쓸 수 있어요. 처음이라면 ${LOGIN_WITH} 시작해 주세요.`;
   $("l-msg").classList.remove("bad");$("l-email").value="";$("l-pw").value="";
-  closeSheet("gateScrim");openSheet("loginScrim");setTimeout(()=>{if(document.activeElement!==$("l-pw"))$("l-email").focus()},30); // 이미 비밀번호를 쓰는 중이면 커서를 뺏지 않는다
+  closeSheet("gateScrim");openSheet("loginScrim");focusFirst("loginScrim",()=>$("l-email"));
 }
 
 $("detailScrim").addEventListener("click",async e=>{
