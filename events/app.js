@@ -1244,7 +1244,8 @@ function openJoin(edit){
   $("joinTitle").textContent=edit?"EDIT PROFILE":"JOIN";
   $("joinLead").textContent=edit?"닉네임과 인스타그램, 좋아하는 장르를 고칠 수 있어요.":"개미지옥 멤버가 되면 같이 가는 크루를 볼 수 있어요. 가입하면 바로 멤버가 돼요.";
   $("joinProfile").innerHTML=`${avatar({nickname:m?.nickname||kakaoName()||"?",avatar_url:m?.avatar_url||kakaoAvatar()})}<span><b>${esc(kakaoName()||m?.kakao_name||S.user.email||"내 계정")}</b><small>${esc(PROVIDERS[S.provider]?.label||"이메일")} 계정으로 로그인했어요</small></span>`;
-  $("j-nick").value=m?.nickname||[...kakaoName()].slice(0,20).join("");
+  // Apple 은 별명이 아니라 실명을 준다. 멤버 목록에 보이는 칸이라 비워 두고 직접 정하게 한다
+  $("j-nick").value=m?.nickname||(hasApple(S.user)?"":[...kakaoName()].slice(0,20).join(""));
   $("j-insta").value=m?.instagram?"@"+m.instagram:"";
   jGenres=new Set(m?.genres||[]);renderJGenres();
   $("j-consent").hidden=!!edit;$("j-age").checked=false;$("j-rule").checked=false;
